@@ -166,6 +166,7 @@ function replaceSessionTree(newItems: Array<TopLevelTreeItem>): void {
     newItems as TreeItem[],
   )
   reindexTree()
+  SessionTree.revision.value += 1
 }
 
 /**
@@ -194,6 +195,7 @@ function applyDelta(delta: SessionTreeDelta): boolean {
     return true
   } finally {
     ensureIndex()
+    SessionTree.revision.value += 1
   }
 }
 
@@ -289,6 +291,13 @@ function applySingleDelta(
 
 export const SessionTree = {
   reactiveItems: ref<TopLevelTreeItem[]>([]),
+  /*
+   * Bumped after every snapshot or delta. Whole-tree aggregates read the raw
+   * items and depend on this instead: tracking items through the proxy
+   * cost more than the aggregation itself. Background updates are the only
+   * thing that change tree structure or tab state in a view.
+   */
+  revision: ref(0),
   windowsByUid: new Map<UID, Window>(),
   tabsByUid: new Map<UID, Tab>(),
   notesByUid: new Map<UID, Note>(),

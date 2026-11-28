@@ -1,5 +1,4 @@
 <script lang="ts" setup>
-import { i18n, formatNumber } from '@/services/i18n'
 import { isKnownFirefoxContainerIcon } from '@/defaults/container-icons'
 import { TAB_LOADING } from '@/defaults/favicons'
 import { ContextMenu } from '@/services/context-menu'
@@ -20,8 +19,9 @@ import {
 } from '@/services/favicons'
 import * as Messages from '@/services/foreground-messages'
 import { SessionTree } from '@/services/foreground-tree'
-import type { TreeItemDescendantSummary } from '@/services/session-tree-rows'
+import { formatNumber, i18n } from '@/services/i18n'
 import { Selection } from '@/services/selection'
+import type { TreeItemDescendantSummary } from '@/services/session-tree-rows'
 import { Settings } from '@/services/settings'
 import {
   countTreeItemDescendants,
@@ -52,7 +52,19 @@ const props = defineProps<{
   /* Precomputed by the session tree for non-window rows. Without it the row
      scans its own list, which makes it depend on every item in that list. */
   descendantSummary?: TreeItemDescendantSummary
+  indentGuideStates?: ReadonlyMap<UID, TreeItemIndentGuideState>
+  descendantSummaries?: ReadonlyMap<UID, TreeItemDescendantSummary>
 }>()
+
+function rowIndentGuideState(): TreeItemIndentGuideState | undefined {
+  return props.indentGuideState ?? props.indentGuideStates?.get(props.item.uid)
+}
+
+function rowDescendantSummary(): TreeItemDescendantSummary | undefined {
+  return (
+    props.descendantSummary ?? props.descendantSummaries?.get(props.item.uid)
+  )
+}
 
 function getTabFavicon(tab: Tab): string {
   return tab.loadingStatus === 'loading' && tab.state === State.OPEN
@@ -244,10 +256,11 @@ function toggleCollapsedItem() {
  * Computed property to track the number of child tabs for a window or tab item.
  */
 const childCount = computed(() => {
+  const summary = rowDescendantSummary()
   if (isWindow(props.item)) {
     return countTreeItemDescendants(props.item)
-  } else if (props.descendantSummary) {
-    return props.descendantSummary.childCount
+  } else if (summary) {
+    return summary.childCount
   } else if (isNote(props.item)) {
     return countTreeItemDescendants(props.item, getContainingList(props.item))
   } else if (isTab(props.item)) {
@@ -291,8 +304,9 @@ function getContainingList(item: TreeItem): TreeItem[] {
 
 function shouldShowVerticalIndentLine(indentLevel: number): boolean {
   if (Settings.values.showIndentLinesWithoutChildren) return true
-  if (props.indentGuideState) {
-    return props.indentGuideState.verticalLevels.includes(indentLevel)
+  const guideState = rowIndentGuideState()
+  if (guideState) {
+    return guideState.verticalLevels.includes(indentLevel)
   }
 
   const currentIndent = props.item.indentLevel ?? 0
@@ -340,8 +354,9 @@ function getIndentLineScanContext(indentLevel: number): {
 }
 
 function hasFollowingDirectSibling(): boolean {
-  if (props.indentGuideState) {
-    return props.indentGuideState.hasFollowingDirectSibling
+  const guideState = rowIndentGuideState()
+  if (guideState) {
+    return guideState.hasFollowingDirectSibling
   }
 
   const currentIndent = props.item.indentLevel ?? 0
@@ -406,14 +421,15 @@ function deleteItemAction() {
  * Computed property to determine if the item has any open children in the browser.
  */
 const childrenOpen = computed(() => {
+  const summary = rowDescendantSummary()
   if (isWindow(props.item)) {
     return props.item.children.some(
       (tab) =>
         isTab(tab) &&
         (tab.state === State.OPEN || tab.state === State.DISCARDED),
     )
-  } else if (props.descendantSummary) {
-    return props.descendantSummary.hasOpenDescendant
+  } else if (summary) {
+    return summary.hasOpenDescendant
   } else if (isNote(props.item)) {
     return flatDescendantsHaveOpenTab(props.item)
   } else if (isTab(props.item)) {
@@ -430,8 +446,9 @@ const childrenOpen = computed(() => {
 const hidesFocusedTab = computed(() => {
   if (props.item.collapsed !== true) return false
   if (isWindow(props.item)) return props.item.children.some(isFocusedTab)
-  if (props.descendantSummary) {
-    return props.descendantSummary.hasFocusedDescendant
+  const summary = rowDescendantSummary()
+  if (summary) {
+    return summary.hasFocusedDescendant
   }
   if (isNote(props.item) || isTab(props.item)) {
     return someFlatDescendantTab(props.item, isFocusedTab)

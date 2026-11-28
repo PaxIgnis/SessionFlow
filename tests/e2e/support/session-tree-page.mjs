@@ -490,6 +490,22 @@ export class SessionTreePage {
     if (!response.ok) {
       throw new Error(response.error || 'Session tree command failed.')
     }
+    await this.waitForSidebarTreeUpdates()
+  }
+
+  /*
+   * The session tree applies background deltas in batches: on the next frame,
+   * or up to TREE_UPDATE_BURST_INTERVAL_MS (100 ms) after its previous render.
+   * Its own commands wait for their deltas, but this helper uses a separate
+   * port, so wait out one batch before the test interacts with the rows.
+   */
+  async waitForSidebarTreeUpdates() {
+    await browser.executeAsync((done) => {
+      setTimeout(
+        () => requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        150,
+      )
+    })
   }
 
   async removeAllNotes() {
@@ -523,6 +539,8 @@ export class SessionTreePage {
         { cause: error },
       )
     }
+    // The background is ahead of the rows; let the sidebar apply the batch.
+    await this.waitForSidebarTreeUpdates()
   }
 
   async updateSettings(settingsPatch) {

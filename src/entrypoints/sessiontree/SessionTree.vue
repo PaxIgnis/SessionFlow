@@ -5,6 +5,7 @@ import ContainerRecoveryModal from '@/components/ContainerRecoveryModal.vue'
 import CreateContainerModal from '@/components/CreateContainerModal.vue'
 import DeleteTreeItemsModal from '@/components/DeleteTreeItemsModal.vue'
 import EditTextModal from '@/components/EditTextModal.vue'
+import SessionRootComposition from '@/components/SessionRootComposition.vue'
 import SessionTreeNotification from '@/components/SessionTreeNotification.vue'
 import SessionTreeToolbar from '@/components/SessionTreeToolbar.vue'
 import TreeItem from '@/components/TreeItem.vue'
@@ -13,20 +14,19 @@ import { DragAndDrop } from '@/services/drag-and-drop'
 import { Favicons } from '@/services/favicons'
 import * as Messages from '@/services/foreground-messages'
 import { SessionTree } from '@/services/foreground-tree'
-import { formatNumber, i18n } from '@/services/i18n'
+import { i18n } from '@/services/i18n'
 import { closeModal, ModalState } from '@/services/modal-state'
-import { subscribeTreeUpdates } from '@/services/runtime-port-service'
+import {
+  setTreeUpdateScheduler,
+  subscribeTreeUpdates,
+} from '@/services/runtime-port-service'
 import { Selection } from '@/services/selection'
+import { useSessionRowStateStores } from '@/services/session-row-state-stores'
+import { collectVisibleTreeItems } from '@/services/session-tree-rows'
 import * as ToolbarActions from '@/services/session-tree-toolbar-actions'
 import { Settings } from '@/services/settings'
 import { setupTreeKeyboard } from '@/services/tree-keyboard'
-import {
-  buildDescendantSummaries,
-  buildSessionIndentGuideStates,
-  collectVisibleTreeItems,
-  createDescendantSummaryStabilizer,
-  createIndentGuideStateStabilizer,
-} from '@/services/session-tree-rows'
+import { createFrameTreeUpdateScheduler } from '@/services/tree-update-scheduler'
 import {
   createTreeItemTally,
   formatStateBreakdown,
@@ -90,35 +90,17 @@ function toggleRootCollapsed() {
 }
 
 /*
- * Tallies every tab in the tree by session state. This is what makes
- * collapsing the root worth doing: the whole session in one row.
- */
-const treeComposition = computed(() => {
-  const tally = createTreeItemTally()
-
-  for (const item of SessionTree.reactiveItems.value as SessionTreeItem[]) {
-    if (item.type !== TreeItemType.WINDOW) continue
-    for (const child of item.children) tallyTreeItem(tally, child)
-  }
-
-  // Summed from the three drawn states rather than tally.tabs, so the number
-  // always matches what the bar beside it accounts for.
-  const breakdown = formatStateBreakdown(tally)
-  return {
-    open: tally.open,
-    unloaded: tally.unloaded,
-    saved: tally.saved,
-    total: tally.open + tally.unloaded + tally.saved,
-    title: breakdown || i18n.t('noTabs'),
-  }
-})
-
-/*
  * The same summary a window row gives, one level up. Items parked at the root
  * are counted alongside the ones inside windows: the row stands for the whole
  * session, so its tally has to as well.
+ *
+ * Built when the pointer enters the row rather than as a computed.
  */
-const sessionHoverDetails = computed(() => {
+const sessionHoverDetails = ref('')
+function updateSessionHoverDetails() {
+  sessionHoverDetails.value = buildSessionHoverDetails()
+}
+function buildSessionHoverDetails(): string {
   const tally = createTreeItemTally()
   let windowsOpen = 0
   let windowsSaved = 0
@@ -148,7 +130,7 @@ const sessionHoverDetails = computed(() => {
     ),
     ...formatTallyLines(tally),
   ].join('\n')
-})
+}
 
 const visibleTreeItems = computed<SessionTreeItem[]>(() => {
   if (rootCollapsed.value) return []
@@ -157,26 +139,7 @@ const visibleTreeItems = computed<SessionTreeItem[]>(() => {
   )
 })
 
-// Reuses unchanged per-row state objects so rows whose guides did not change
-// keep identical props and skip re-rendering.
-const stabilizeIndentGuideStates = createIndentGuideStateStabilizer()
-const indentGuideStates = computed(() =>
-  stabilizeIndentGuideStates(
-    buildSessionIndentGuideStates(
-      SessionTree.reactiveItems.value as SessionTreeItem[],
-    ),
-  ),
-)
-
-const stabilizeDescendantSummaries = createDescendantSummaryStabilizer()
-const descendantSummaries = computed(() =>
-  stabilizeDescendantSummaries(
-    buildDescendantSummaries(
-      SessionTree.reactiveItems.value as SessionTreeItem[],
-      SessionTree.windowsByUid,
-    ),
-  ),
-)
+const { indentGuideStates, descendantSummaries } = useSessionRowStateStores()
 
 // On component mount
 onMounted(async () => {
@@ -193,6 +156,7 @@ onMounted(async () => {
   if (isSessionTreeUnmounted) {
     return
   }
+  setTreeUpdateScheduler(createFrameTreeUpdateScheduler())
   unsubscribeFromTreeUpdates = subscribeTreeUpdates({
     replaceTree: (items) => {
       SessionTree.replaceSessionTree(items)
@@ -267,6 +231,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   isSessionTreeUnmounted = true
   unsubscribeFromTreeUpdates?.()
+  setTreeUpdateScheduler(undefined)
   removeRuntimeListener?.()
   removeContextMenuListener?.()
   removeKeyboardListener?.()
@@ -392,6 +357,7 @@ function runToolbarAction(action: () => void | Promise<void>): void {
       <div
         class="session-root"
         :title="sessionHoverDetails"
+        @mouseenter="updateSessionHoverDetails"
       >
         <div
           class="session-root-toggle"
@@ -420,32 +386,7 @@ function runToolbarAction(action: () => void | Promise<void>): void {
           </svg>
         </div>
         <span class="session-root-label">{{ i18n.t('session') }}</span>
-        <div class="session-root-meta">
-          <span
-            class="session-root-composition"
-            role="img"
-            :aria-label="treeComposition.title"
-          >
-            <i
-              v-if="treeComposition.open"
-              class="session-root-composition-open"
-              :style="{ flexGrow: treeComposition.open }"
-            ></i>
-            <i
-              v-if="treeComposition.unloaded"
-              class="session-root-composition-unloaded"
-              :style="{ flexGrow: treeComposition.unloaded }"
-            ></i>
-            <i
-              v-if="treeComposition.saved"
-              class="session-root-composition-saved"
-              :style="{ flexGrow: treeComposition.saved }"
-            ></i>
-          </span>
-          <span class="session-root-count">{{
-            formatNumber(treeComposition.total, { useGrouping: false })
-          }}</span>
-        </div>
+        <SessionRootComposition />
       </div>
 
       <template
@@ -455,8 +396,8 @@ function runToolbarAction(action: () => void | Promise<void>): void {
         <TreeItem
           :item="item"
           :favicon-service="faviconService"
-          :indent-guide-state="indentGuideStates.get(item.uid)"
-          :descendant-summary="descendantSummaries.get(item.uid)"
+          :indent-guide-states="indentGuideStates"
+          :descendant-summaries="descendantSummaries"
         />
       </template>
 
@@ -602,45 +543,6 @@ function runToolbarAction(action: () => void | Promise<void>): void {
   font-size: var(--font-size-xxs);
   letter-spacing: 0.12em;
   text-transform: uppercase;
-}
-
-.session-root-meta {
-  align-items: center;
-  display: flex;
-  gap: 7px;
-  margin-inline-start: auto;
-}
-
-.session-root-composition {
-  background: rgba(255, 255, 255, 0.06);
-  border-radius: 2px;
-  display: flex;
-  gap: 1px;
-  height: 3px;
-  overflow: hidden;
-  width: 56px;
-}
-
-.session-root-composition-open {
-  background: var(--state-live);
-}
-
-.session-root-composition-unloaded {
-  background: color-mix(in srgb, var(--state-live) 45%, transparent);
-}
-
-.session-root-composition-saved {
-  background: color-mix(in srgb, var(--state-rest) 62%, transparent);
-}
-
-.session-root-count {
-  color: var(--list-item-discarded-foreground);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-2xs);
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  min-width: 17px;
-  text-align: end;
 }
 
 .sessiontree-content {

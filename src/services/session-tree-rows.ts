@@ -10,6 +10,7 @@ import {
   TreeItemType,
   Window,
 } from '@/types/session-tree'
+import { toRaw } from 'vue'
 
 /**
  * What a tab, note, or separator row shows about the items nested under it in
@@ -245,4 +246,25 @@ function summarizeList(
     })
   }
   while (stack.length > 0) close(stack.pop()!)
+}
+
+/**
+ * Brings a reactive keyed store in line with freshly built per-row state.
+ * Only entries whose value object changed are written, so with the
+ * stabilizers above a tree update touches just the rows it affected.
+ *
+ * @param store - A shallowReactive map that rows read their own entry from.
+ * @param next - The latest per-row state, keyed by item uid.
+ */
+export function syncRowStateStore<T>(
+  store: Map<UID, T>,
+  next: ReadonlyMap<UID, T>,
+): void {
+  const current = toRaw(store)
+  for (const [uid, value] of next) {
+    if (current.get(uid) !== value) store.set(uid, value)
+  }
+  for (const uid of [...current.keys()]) {
+    if (!next.has(uid)) store.delete(uid)
+  }
 }

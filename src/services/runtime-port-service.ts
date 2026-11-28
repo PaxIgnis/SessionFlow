@@ -1,14 +1,14 @@
-import { i18n } from '@/services/i18n'
 import { Tree } from '@/services/background-tree'
+import { i18n } from '@/services/i18n'
 import * as Messages from '@/types/messages'
 import {
   SESSION_TREE_PORT_NAME,
   SessionTreeCommandResult,
   SessionTreeDelta,
-  SessionTreeSingleDelta,
   SessionTreePortMessage,
   SessionTreePortRequest,
   SessionTreePortResponse,
+  SessionTreeSingleDelta,
 } from '@/types/runtime-port-service'
 import { TopLevelTreeItem, TreeItemType } from '@/types/session-tree'
 
@@ -54,6 +54,21 @@ let subscriptionAttempt = 0
 let lastTreeVersion: number | undefined
 let bufferedDeltas: VersionedDelta[] = []
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined
+
+/**
+ * Decides when queued deltas are applied: it calls `flush` later and returns a
+ * function that cancels that call.
+ */
+export type TreeUpdateScheduler = (flush: () => void) => () => void
+
+/*
+ * Without a scheduler every delta is applied as it arrives. Each port message
+ * is its own task, so a view re-renders once per message. With a scheduler,
+ * deltas queue up and are applied together as one batch.
+ */
+let treeUpdateScheduler: TreeUpdateScheduler | undefined
+let queuedDeltas: VersionedDelta[] = []
+let cancelQueuedFlush: (() => void) | undefined
 
 const RECONNECT_DELAY_MS = 100
 
@@ -536,6 +551,82 @@ function applyVersionedDelta(message: VersionedDelta): boolean {
   return true
 }
 
+/**
+ * Applies consecutive deltas as one batch, so subscribers update once.
+ *
+ * @returns false when a version gap means the tree must be resynchronized.
+ */
+function applyVersionedDeltas(messages: VersionedDelta[]): boolean {
+  if (lastTreeVersion === undefined) {
+    bufferedDeltas.push(...messages)
+    return true
+  }
+  const ready: VersionedDelta[] = []
+  let version = lastTreeVersion
+  let gap = false
+  for (const message of messages) {
+    if (message.version <= version) continue
+    if (message.version !== version + 1) {
+      gap = true
+      break
+    }
+    ready.push(message)
+    version = message.version
+  }
+  if (ready.length === 0) return !gap
+  if (ready.length === 1) return applyVersionedDelta(ready[0]) && !gap
+
+  const batch: SessionTreeDelta = {
+    op: 'batch',
+    deltas: ready.flatMap(({ delta }) =>
+      delta.op === 'batch' ? delta.deltas : [delta],
+    ),
+  }
+  for (const subscription of treeUpdateSubscriptions) {
+    if (!subscription.applyDelta(structuredClone(batch))) return false
+  }
+  lastTreeVersion = version
+  for (const message of ready) {
+    deltaListeners.forEach((listener) => listener(message.delta))
+  }
+  return !gap
+}
+
+function discardQueuedDeltas(): void {
+  queuedDeltas = []
+  cancelQueuedFlush?.()
+  cancelQueuedFlush = undefined
+}
+
+/** Applies every queued delta now. Runs before command responses resolve. */
+function flushQueuedDeltas(): void {
+  cancelQueuedFlush?.()
+  cancelQueuedFlush = undefined
+  if (queuedDeltas.length === 0) return
+  const queued = queuedDeltas
+  queuedDeltas = []
+  if (subscriptionInFlight || lastTreeVersion === undefined) {
+    bufferedDeltas.push(...queued)
+    return
+  }
+  if (!applyVersionedDeltas(queued)) {
+    requestResynchronization(
+      new Error('Session tree delta sequence requires resynchronization'),
+    )
+  }
+}
+
+/**
+ * Sets how subscribed views batch incoming deltas. Pass undefined to apply
+ * each delta as it arrives. Deltas already queued are applied first.
+ */
+export function setTreeUpdateScheduler(
+  scheduler: TreeUpdateScheduler | undefined,
+): void {
+  flushQueuedDeltas()
+  treeUpdateScheduler = scheduler
+}
+
 function drainBufferedDeltas(): boolean {
   const nextDeltas = bufferedDeltas.filter(
     (message) => message.version > (lastTreeVersion ?? -1),
@@ -554,6 +645,8 @@ async function requestTreeSnapshot(): Promise<void> {
   subscriptionInFlight = true
   const attempt = ++subscriptionAttempt
   bufferedDeltas = []
+  // The snapshot already contains everything queued so far.
+  discardQueuedDeltas()
 
   try {
     const response = await sendRequest({
@@ -590,6 +683,10 @@ async function requestTreeSnapshot(): Promise<void> {
 }
 
 function handleClientMessage(message: unknown): void {
+  // Background deltas for a command are sent before its response, so apply
+  // them first: callers awaiting a command expect to see its effect.
+  if (isRecord(message) && message.type === 'response') flushQueuedDeltas()
+
   if (isPortResponse(message)) {
     const pending = pendingRequests.get(message.requestId)
     if (!pending) return
@@ -614,6 +711,11 @@ function handleClientMessage(message: unknown): void {
     }
     if (subscriptionInFlight || lastTreeVersion === undefined) {
       bufferedDeltas.push(message)
+      return
+    }
+    if (treeUpdateScheduler) {
+      queuedDeltas.push(message)
+      cancelQueuedFlush ??= treeUpdateScheduler(flushQueuedDeltas)
       return
     }
     if (!applyVersionedDelta(message)) {
@@ -646,6 +748,7 @@ function connectClientPort(): browser.runtime.Port {
     subscriptionInFlight = false
     lastTreeVersion = undefined
     bufferedDeltas = []
+    discardQueuedDeltas()
     pendingRequests.forEach(({ reject }) => {
       reject(new Error(i18n.t('treePortDisconnected')))
     })
@@ -858,6 +961,7 @@ export function subscribeTreeUpdates(
     subscriptionInFlight = false
     lastTreeVersion = undefined
     bufferedDeltas = []
+    discardQueuedDeltas()
     if (reconnectTimer) {
       clearTimeout(reconnectTimer)
       reconnectTimer = undefined
@@ -886,6 +990,7 @@ export function disconnectTreePort(): void {
   subscriptionInFlight = false
   lastTreeVersion = undefined
   bufferedDeltas = []
+  discardQueuedDeltas()
   if (reconnectTimer) {
     clearTimeout(reconnectTimer)
     reconnectTimer = undefined

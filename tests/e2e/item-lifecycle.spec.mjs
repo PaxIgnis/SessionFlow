@@ -809,6 +809,9 @@ async function waitForPinnedState(title, expectedPinned) {
       timeoutMsg: `Expected "${title}" pinned=${expectedPinned} in Firefox and tree.`,
     },
   )
+  // The context menu reads the sidebar's copy of the tree, which trails the
+  // background by one batch.
+  await sessionTree.waitForSidebarTreeUpdates()
 }
 
 async function removeSavedTreeItems() {
