@@ -1168,7 +1168,7 @@ describe('foreground message helpers', () => {
     ]
 
     await saveTabs(tabs)
-    unpinTabs(tabs)
+    await unpinTabs(tabs)
 
     expect(sendTreeCommand).toHaveBeenNthCalledWith(
       1,
@@ -1178,14 +1178,10 @@ describe('foreground message helpers', () => {
       2,
       expect.objectContaining({ action: 'saveTab', tabUid: 'tab-2' }),
     )
-    expect(sendTreeCommand).toHaveBeenNthCalledWith(
-      3,
-      expect.objectContaining({ action: 'unpinTab', tabUid: 'tab-2' }),
-    )
-    expect(sendTreeCommand).toHaveBeenNthCalledWith(
-      4,
-      expect.objectContaining({ action: 'unpinTab', tabUid: 'tab-1' }),
-    )
+    expect(sendTreeCommand).toHaveBeenNthCalledWith(3, {
+      action: 'unpinTabs',
+      tabUids: ['tab-2', 'tab-1'],
+    })
   })
 
   it('opens only saved tabs in tree order and focuses the first eligible tab', async () => {
@@ -1335,16 +1331,16 @@ describe('foreground message helpers', () => {
     await pinTabs([discarded, open])
     expect(sendTreeCommand).toHaveBeenCalledOnce()
     expect(sendTreeCommand).toHaveBeenCalledWith({
-      action: 'pinTab',
-      tabUid: 'open',
+      action: 'pinTabs',
+      tabUids: ['open'],
     })
 
     sendTreeCommand.mockClear()
     await unpinTabs([open, discarded])
     expect(sendTreeCommand).toHaveBeenCalledOnce()
     expect(sendTreeCommand).toHaveBeenCalledWith({
-      action: 'unpinTab',
-      tabUid: 'discarded',
+      action: 'unpinTabs',
+      tabUids: ['discarded'],
     })
   })
 
@@ -1374,34 +1370,6 @@ describe('foreground message helpers', () => {
   })
 
   it.each([
-    {
-      label: 'pin',
-      run: async (
-        tabs: Parameters<
-          typeof import('@/services/foreground-messages').pinTabs
-        >[0],
-      ) => {
-        const { pinTabs } = await import('@/services/foreground-messages')
-        await pinTabs(tabs)
-      },
-      expectedAction: 'pinTab',
-      expectedNotification: 'Session Flow could not pin 1 of 2 tabs.',
-      pinned: false,
-    },
-    {
-      label: 'unpin',
-      run: async (
-        tabs: Parameters<
-          typeof import('@/services/foreground-messages').unpinTabs
-        >[0],
-      ) => {
-        const { unpinTabs } = await import('@/services/foreground-messages')
-        await unpinTabs(tabs)
-      },
-      expectedAction: 'unpinTab',
-      expectedNotification: 'Session Flow could not unpin 1 of 2 tabs.',
-      pinned: true,
-    },
     {
       label: 'reload',
       run: async (
@@ -1440,6 +1408,40 @@ describe('foreground message helpers', () => {
         action: expectedAction,
       })
       expect(showNotification).toHaveBeenCalledOnce()
+      expect(showNotification).toHaveBeenCalledWith(expectedNotification)
+    },
+  )
+
+  it.each([
+    {
+      label: 'pin',
+      pinned: false,
+      expectedNotification: 'Session Flow could not pin 2 of 2 tabs.',
+    },
+    {
+      label: 'unpin',
+      pinned: true,
+      expectedNotification: 'Session Flow could not unpin 2 of 2 tabs.',
+    },
+  ])(
+    'sends one $label command for all tabs and reports when it fails',
+    async ({ label, pinned, expectedNotification }) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { pinTabs, unpinTabs } =
+        await import('@/services/foreground-messages')
+      const tabs = [
+        makeForegroundTab('tab-1' as UID, { pinned }),
+        makeForegroundTab('tab-2' as UID, {
+          id: 11,
+          pinned,
+          state: State.OPEN,
+        }),
+      ]
+      sendTreeCommand.mockRejectedValueOnce(new Error('port closed'))
+
+      await (label === 'pin' ? pinTabs : unpinTabs)(tabs)
+
+      expect(sendTreeCommand).toHaveBeenCalledOnce()
       expect(showNotification).toHaveBeenCalledWith(expectedNotification)
     },
   )

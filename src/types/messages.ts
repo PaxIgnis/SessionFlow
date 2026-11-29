@@ -38,9 +38,10 @@ export interface OpenTabMessage {
   containerRecoveryStoreIds?: string[]
 }
 
-export interface PinTabMessage {
-  action: 'pinTab'
-  tabUid: UID
+export interface PinTabsMessage {
+  action: 'pinTabs'
+  /** Tabs to pin, in the order they should end up. */
+  tabUids: UID[]
 }
 
 export interface SetTabContainerMessage {
@@ -80,9 +81,10 @@ export interface ToggleCollapseTabMessage {
   tabUid: UID
 }
 
-export interface UnpinTabMessage {
-  action: 'unpinTab'
-  tabUid: UID
+export interface UnpinTabsMessage {
+  action: 'unpinTabs'
+  /** Tabs to unpin, last pinned first. */
+  tabUids: UID[]
 }
 
 export interface UpdateCustomLabelMessage {
@@ -276,7 +278,7 @@ export type SessionTreeMessage =
   | OpenWindowMessage
   | OpenWindowsInSameLocationUpdatedMessage
   | RegisterSessionTreeWindowMessage
-  | PinTabMessage
+  | PinTabsMessage
   | PrintSessionTreeMessage
   | ReloadTabMessage
   | RemoveNoteMessage
@@ -290,7 +292,7 @@ export type SessionTreeMessage =
   | ToggleCollapseNoteMessage
   | ToggleCollapseWindowMessage
   | UnloadTabMessage
-  | UnpinTabMessage
+  | UnpinTabsMessage
   | UpdateCustomLabelMessage
   | UpdateNoteTextMessage
   | UpdateWindowTitleMessage

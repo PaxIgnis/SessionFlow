@@ -2183,8 +2183,8 @@ describe('background handlers', () => {
         action: 'treeItemIndentDecrease',
         itemUIDs: ['window-2' as UID],
       }),
-      dispatchCommand({ action: 'pinTab', tabUid: 'tab-4' as UID }),
-      dispatchCommand({ action: 'unpinTab', tabUid: 'tab-5' as UID }),
+      dispatchCommand({ action: 'pinTabs', tabUids: ['tab-4' as UID] }),
+      dispatchCommand({ action: 'unpinTabs', tabUids: ['tab-5' as UID] }),
       dispatchCommand({ action: 'openWindowsInSameLocationUpdated' }),
     ])
 
@@ -2204,8 +2204,8 @@ describe('background handlers', () => {
     )
     expect(mocks.treeItemIndentIncrease).toHaveBeenCalledWith(['note-2'])
     expect(mocks.treeItemIndentDecrease).toHaveBeenCalledWith(['window-2'])
-    expect(mocks.pinTab).toHaveBeenCalledWith('tab-4')
-    expect(mocks.unpinTab).toHaveBeenCalledWith('tab-5')
+    expect(mocks.pinTabs).toHaveBeenCalledWith(['tab-4'])
+    expect(mocks.unpinTabs).toHaveBeenCalledWith(['tab-5'])
     expect(mocks.updateWindowPositionInterval).toHaveBeenCalledTimes(1)
   })
 

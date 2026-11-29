@@ -396,10 +396,11 @@ function isSessionTreeCommand(
         (value.cookieStoreId === undefined ||
           (hasString(value, 'cookieStoreId') && value.cookieStoreId !== ''))
       )
-    case 'pinTab':
     case 'toggleCollapseTab':
-    case 'unpinTab':
       return hasString(value, 'tabUid')
+    case 'pinTabs':
+    case 'unpinTabs':
+      return hasStringArray(value, 'tabUids')
     case 'reloadTab':
       return hasNumber(value, 'tabId')
     case 'saveTab':

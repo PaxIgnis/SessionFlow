@@ -1475,6 +1475,9 @@ function getCommandCoordination(message: Messages.SessionTreeMessage):
   if (message.action === 'deleteTreeItems') {
     return { itemUids: message.itemUIDs, coalesce: false }
   }
+  if (message.action === 'pinTabs' || message.action === 'unpinTabs') {
+    return { itemUids: message.tabUids, coalesce: false }
+  }
 }
 
 async function dispatchCommandNow(
@@ -1589,10 +1592,10 @@ async function dispatchCommandNow(
     await Tree.treeItemIndentIncrease(message.itemUIDs)
   } else if (message.action === 'treeItemIndentDecrease') {
     await Tree.treeItemIndentDecrease(message.itemUIDs)
-  } else if (message.action === 'pinTab') {
-    Tree.pinTab(message.tabUid)
-  } else if (message.action === 'unpinTab') {
-    Tree.unpinTab(message.tabUid)
+  } else if (message.action === 'pinTabs') {
+    Tree.pinTabs(message.tabUids)
+  } else if (message.action === 'unpinTabs') {
+    Tree.unpinTabs(message.tabUids)
   } else if (message.action === 'printSessionTree') {
     Tree.printSessionTree()
   }
