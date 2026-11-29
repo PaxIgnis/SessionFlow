@@ -463,12 +463,42 @@ function tabContainersMatch(savedTab: Tab, openTab: browser.tabs.Tab): boolean {
   return savedStoreId === openStoreId
 }
 
+let recomputeDeferrals = 0
+let deferredRecompute: { emitDelta: boolean } | undefined
+
+/**
+ * Runs `action` with session tree recomputes held back, then recomputes once.
+ * Each tree edit recomputes the whole tree, so a bulk command that makes
+ * hundreds of edits would otherwise repeat that work for every one.
+ *
+ * @param action - Synchronous tree edits. Edits after an `await` are not held.
+ */
+export function deferRecompute<T>(action: () => T): T {
+  recomputeDeferrals += 1
+  try {
+    return action()
+  } finally {
+    recomputeDeferrals -= 1
+    if (recomputeDeferrals === 0 && deferredRecompute) {
+      const { emitDelta } = deferredRecompute
+      deferredRecompute = undefined
+      recomputeSessionTree(emitDelta)
+    }
+  }
+}
+
 /**
  * Verifys visibility and indent levels of tree items.
  *
  * @param {boolean = true} emitDelta - Whether to emit tree delta events for each tab updated.
  */
 export function recomputeSessionTree(emitDelta: boolean = true): void {
+  if (recomputeDeferrals > 0) {
+    deferredRecompute = {
+      emitDelta: (deferredRecompute?.emitDelta ?? false) || emitDelta,
+    }
+    return
+  }
   computeVisibility(emitDelta)
   setIndentLevel(emitDelta)
 }

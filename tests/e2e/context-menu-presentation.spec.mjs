@@ -191,8 +191,8 @@ describe('Firefox context-menu and presentation workflows', () => {
     }, 'Expected both mixed-selection fixture tabs in the tree.')
 
     await sessionTree.sendTreeCommand({
-      action: 'pinTab',
-      tabUid: liveTab.uid,
+      action: 'pinTabs',
+      tabUids: [liveTab.uid],
     })
     await sessionTree.sendTreeCommand({
       action: 'saveTab',

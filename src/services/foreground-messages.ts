@@ -271,20 +271,19 @@ export async function openTabs(tabs: Array<Tab>): Promise<void> {
   )
 }
 
-export function pinTabs(tabs: Array<Tab>): Promise<void> {
+export async function pinTabs(tabs: Array<Tab>): Promise<void> {
   const eligibleTabs = tabs.filter((tab) => !tab.pinned)
-  if (eligibleTabs.length === 0) return Promise.resolve()
-  return sendBulkCommands(
-    eligibleTabs.map((tab) => ({
-      action: 'pinTab',
-      tabUid: tab.uid,
-    })),
-    (failedCount, totalCount) =>
-      i18n.t('failedPinTabs', [
-        formatNumber(failedCount),
-        formatNumber(totalCount),
-      ]),
-  )
+  if (eligibleTabs.length === 0) return
+  try {
+    await sendTreeCommand({
+      action: 'pinTabs',
+      tabUids: eligibleTabs.map((tab) => tab.uid),
+    })
+  } catch (error) {
+    console.error('Failed to pin tabs:', error)
+    const count = formatNumber(eligibleTabs.length)
+    showNotification(i18n.t('failedPinTabs', [count, count]))
+  }
 }
 
 export function reloadTab(tabId: number, tabUid: UID) {
@@ -430,23 +429,20 @@ export function toggleCollapseTab(tabUid: UID) {
   })
 }
 
-export function unpinTabs(tabs: Array<Tab>): Promise<void> {
-  const eligibleTabs = tabs
-    .filter((tab) => tab.pinned)
-    .slice()
-    .reverse()
-  if (eligibleTabs.length === 0) return Promise.resolve()
-  return sendBulkCommands(
-    eligibleTabs.map((tab) => ({
-      action: 'unpinTab',
-      tabUid: tab.uid,
-    })),
-    (failedCount, totalCount) =>
-      i18n.t('failedUnpinTabs', [
-        formatNumber(failedCount),
-        formatNumber(totalCount),
-      ]),
-  )
+export async function unpinTabs(tabs: Array<Tab>): Promise<void> {
+  // Unpin the last pinned tab first, so the tabs keep their order.
+  const eligibleTabs = tabs.filter((tab) => tab.pinned).reverse()
+  if (eligibleTabs.length === 0) return
+  try {
+    await sendTreeCommand({
+      action: 'unpinTabs',
+      tabUids: eligibleTabs.map((tab) => tab.uid),
+    })
+  } catch (error) {
+    console.error('Failed to unpin tabs:', error)
+    const count = formatNumber(eligibleTabs.length)
+    showNotification(i18n.t('failedUnpinTabs', [count, count]))
+  }
 }
 
 export function updateCustomLabel(uid: UID, customLabel?: string) {

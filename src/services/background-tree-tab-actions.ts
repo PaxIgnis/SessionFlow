@@ -776,8 +776,9 @@ export async function saveTab(message: {
  * Pins a tab in the session tree, and in the browser if it is open.
  *
  * @param {UID} tabUid - The UID of the tab to be pinned.
+ * @param {boolean = true} emitDelta - Whether to emit a tree delta event for a saved tab.
  */
-export function pinTab(tabUid: UID): void {
+export function pinTab(tabUid: UID, emitDelta: boolean = true): void {
   const tab = Tree.tabsByUid.get(tabUid)
   if (!tab) {
     console.error('Error pinning tab, could not find tab:', tabUid)
@@ -787,10 +788,52 @@ export function pinTab(tabUid: UID): void {
 
   // if tab is saved, just update the session tree
   if (tab.state === State.SAVED) {
-    Tree.pinTabInTree(tab.uid)
+    Tree.pinTabInTree(tab.uid, emitDelta)
   } else {
     // if tab is open, pin tab in browser
     Browser.pinTab(tab.id)
+  }
+}
+
+/**
+ * Pins several tabs. Saved tabs are pinned in the tree and published as one
+ * update per window; open tabs are pinned in Firefox, whose events update the
+ * tree.
+ *
+ * @param {UID[]} tabUids - The tabs to pin, in the order they should end up.
+ */
+export function pinTabs(tabUids: UID[]): void {
+  setTabsPinned(tabUids, true)
+}
+
+/**
+ * Unpins several tabs. Saved tabs are unpinned in the tree and published as
+ * one update per window; open tabs are unpinned in Firefox.
+ *
+ * @param {UID[]} tabUids - The tabs to unpin, last pinned first.
+ */
+export function unpinTabs(tabUids: UID[]): void {
+  setTabsPinned(tabUids, false)
+}
+
+function setTabsPinned(tabUids: UID[], pinned: boolean): void {
+  const updatedWindowUids = new Set<UID>()
+  Tree.deferRecompute(() => {
+    for (const tabUid of tabUids) {
+      const tab = Tree.tabsByUid.get(tabUid)
+      if (tab?.state === State.SAVED && Boolean(tab.pinned) !== pinned) {
+        updatedWindowUids.add(tab.windowUid)
+      }
+      if (pinned) Tree.pinTab(tabUid, false)
+      else Tree.unpinTab(tabUid, false)
+    }
+  })
+
+  for (const windowUid of updatedWindowUids) {
+    const window = Tree.windowsByUid.get(windowUid)
+    if (window) {
+      emitTreeDelta({ op: 'windowUpdated', window: structuredClone(window) })
+    }
   }
 }
 
@@ -834,8 +877,9 @@ export function pinTabInTree(tabUid: UID, emitDelta: boolean = true): void {
  * Unpins a tab in the session tree, and in the browser if it is open.
  *
  * @param {UID} tabUid - The UID of the tab to be unpinned.
+ * @param {boolean = true} emitDelta - Whether to emit a tree delta event for a saved tab.
  */
-export function unpinTab(tabUid: UID): void {
+export function unpinTab(tabUid: UID, emitDelta: boolean = true): void {
   const tab = Tree.tabsByUid.get(tabUid)
   if (!tab) {
     console.error('Error unpinning tab, could not find tab:', tabUid)
@@ -844,7 +888,7 @@ export function unpinTab(tabUid: UID): void {
   if (!tab.pinned) return
   if (tab.state === State.SAVED) {
     // move to after last pinned tab in window
-    Tree.unpinTabInTree(tab.uid)
+    Tree.unpinTabInTree(tab.uid, emitDelta)
   } else {
     // if tab is open, let browser unpin the tab and handle logic in handlers
     Browser.unpinTab(tab.id)
