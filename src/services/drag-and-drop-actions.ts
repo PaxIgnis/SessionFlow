@@ -33,6 +33,46 @@ import { Settings as SettingsType } from '@/types/settings'
 import { toRaw } from 'vue'
 import { getDropPosition } from './drag-and-drop-presentation'
 
+/*
+ * Firefox sends drag events for every mouse move. Results
+ * are cached for the drag, and markers are only written when they change.
+ */
+type DropTargetResult = Pick<
+  typeof DragAndDrop.dragState,
+  'destinationId' | 'destinationType' | 'dropPosition' | 'isValidDropTarget'
+>
+let dropTargetCache = new Map<string, DropTargetResult>()
+let dropTargetCacheRevision = -1
+let dropTargetCacheDragInfo: DragInfo | null = null
+let dragMemo = new WeakMap<readonly TreeItem[], Map<string, unknown>>()
+let dragMemoRevision = -1
+const appliedIndicators = new WeakMap<HTMLElement, string>()
+
+function clearDragCaches(): void {
+  dropTargetCache = new Map()
+  dragMemo = new WeakMap()
+}
+
+/** Memoizes a value derived from the dragged items until the tree changes. */
+function memoForItems<T>(
+  items: readonly TreeItem[],
+  key: string,
+  compute: () => T,
+): T {
+  const revision = SessionTree.revision.value
+  if (revision !== dragMemoRevision) {
+    dragMemo = new WeakMap()
+    dragMemoRevision = revision
+  }
+  let values = dragMemo.get(items)
+  if (!values) {
+    values = new Map()
+    dragMemo.set(items, values)
+  }
+  if (!values.has(key)) values.set(key, compute())
+  return values.get(key) as T
+}
+
 export function collectDraggedItemsWithIncludedChildren(
   items: TreeItem[],
   originType: SelectionType,
@@ -214,6 +254,7 @@ function escapeHtml(value: string): string {
 
 export function start(dragInfo: DragInfo): void {
   reset()
+  clearDragCaches()
   if (!Settings.values.enableDragAndDrop) return
   console.debug('drag-and-drop-actions.start: Drag started:', dragInfo)
   DragAndDrop.dragState.dragEventStarted = true
@@ -872,8 +913,26 @@ function showDropIndicator(
     clearDragIndicators(DragAndDrop.dragState.prevEl)
   }
 
+  if (DragAndDrop.dragState.isValidDropTarget && e.dataTransfer) {
+    e.dataTransfer.dropEffect = dropEffect
+  }
+  // Leave the row alone when it already shows this marker.
+  const signature = DragAndDrop.dragState.isValidDropTarget
+    ? [
+        DragAndDrop.dragState.destinationType,
+        DragAndDrop.dragState.dropPosition,
+        indicator.indentLevel,
+      ].join('|')
+    : 'none'
+  if (
+    DragAndDrop.dragState.prevEl === indicator.element &&
+    appliedIndicators.get(indicator.element) === signature
+  ) {
+    return
+  }
+  appliedIndicators.set(indicator.element, signature)
+
   if (DragAndDrop.dragState.isValidDropTarget) {
-    if (e.dataTransfer) e.dataTransfer.dropEffect = dropEffect
     if (DragAndDrop.dragState.destinationType === DropType.TREE_END) {
       indicator.element.style.setProperty(
         '--drop-indent-level',
@@ -919,6 +978,7 @@ function isInternalCopyDrag(e: DragEvent): boolean {
 }
 
 function reset(): void {
+  clearDragCaches()
   clearDragIndicators(DragAndDrop.dragState.prevEl)
   DragAndDrop.dragState.dragEventStarted = false
   DragAndDrop.dragState.sourceType = null
@@ -954,6 +1014,7 @@ function getClosestDragTarget(target: EventTarget | null): HTMLElement | null {
  */
 function clearDragIndicators(el: HTMLElement | null) {
   if (!el) return
+  appliedIndicators.delete(el)
   el.classList.remove(
     'drag-over-above',
     'drag-over-mid',
@@ -983,9 +1044,9 @@ function getDropIndicator(
   }
 
   const anchorUid = getVisibleTabDestinationAnchor(destinationWindow).uid
-  const anchorElement = Array.from(
-    document.querySelectorAll<HTMLElement>('.tree-item'),
-  ).find((element) => element.getAttribute('drag-and-drop-id') === anchorUid)
+  const anchorElement = document.querySelector<HTMLElement>(
+    `.tree-item[drag-and-drop-id="${CSS.escape(anchorUid)}"]`,
+  )
 
   return {
     element: anchorElement ?? defaultElement,
@@ -1050,7 +1111,94 @@ function updateDropTarget(
   const el = (e.target as HTMLElement)?.closest(
     '.drag-and-drop-target',
   ) as HTMLElement | null
+  const key = dropTargetCacheKey(
+    e,
+    el,
+    sourceTypeOverride,
+    allowTreeEndWithoutWindow,
+  )
+  const revision = SessionTree.revision.value
+  if (
+    revision !== dropTargetCacheRevision ||
+    DragAndDrop.dragInfo !== dropTargetCacheDragInfo
+  ) {
+    dropTargetCache = new Map()
+    dropTargetCacheRevision = revision
+    dropTargetCacheDragInfo = DragAndDrop.dragInfo
+  }
+  const cached = key === undefined ? undefined : dropTargetCache.get(key)
+  if (cached) {
+    Object.assign(DragAndDrop.dragState, cached)
+    return
+  }
 
+  resolveDropTarget(e, el, sourceTypeOverride, allowTreeEndWithoutWindow)
+  if (key !== undefined) {
+    const { destinationId, destinationType, dropPosition, isValidDropTarget } =
+      DragAndDrop.dragState
+    dropTargetCache.set(key, {
+      destinationId,
+      destinationType,
+      dropPosition,
+      isValidDropTarget,
+    })
+  }
+}
+
+/**
+ * Identifies everything a drop target's validation depends on: the row, the
+ * zone of the row under the pointer and whether the drag copies. Undefined
+ * when the event is not over a drop target.
+ */
+function dropTargetCacheKey(
+  e: DragEvent,
+  el: HTMLElement | null,
+  sourceTypeOverride: DragType | undefined,
+  allowTreeEndWithoutWindow: boolean,
+): string | undefined {
+  if (!el?.getAttribute) return undefined
+  const type = el.getAttribute('drag-and-drop-type')
+  const id = el.getAttribute('drag-and-drop-id')
+  if (!type || !id) return undefined
+  const sourceType =
+    sourceTypeOverride ??
+    getEffectiveDragType(DragAndDrop.dragInfo?.items ?? [])
+  const zone =
+    sourceType === null
+      ? DropPosition.NONE
+      : getDropPositionForTarget(
+          sourceType,
+          dropTypeForAttribute(type),
+          e.clientY,
+          el.getBoundingClientRect(),
+        )
+  return [
+    type,
+    id,
+    zone,
+    sourceType,
+    isInternalCopyDrag(e),
+    allowTreeEndWithoutWindow,
+    Settings.values.allowDropOntoDescendantItems,
+    Settings.values.includeChildrenOfSelectedItems,
+  ].join('|')
+}
+
+function dropTypeForAttribute(type: string): DropType {
+  if (type === 'tab') return DropType.TAB
+  if (type === 'window') return DropType.WINDOW
+  if (type === 'note') return DropType.NOTE
+  if (type === 'separator') return DropType.SEPARATOR
+  if (type === 'tree-end') return DropType.TREE_END
+  return DropType.OTHER
+}
+
+function resolveDropTarget(
+  e: DragEvent,
+  el: HTMLElement | null,
+  sourceTypeOverride?: DragType,
+  allowTreeEndWithoutWindow: boolean = false,
+): void {
   DragAndDrop.dragState.isValidDropTarget = false
   DragAndDrop.dragState.dropPosition = DropPosition.NONE
   DragAndDrop.dragState.destinationId = null
@@ -1066,18 +1214,7 @@ function updateDropTarget(
 
   DragAndDrop.dragState.destinationId = id
 
-  let destType: DropType = DropType.OTHER
-  if (type === 'tab') {
-    destType = DropType.TAB
-  } else if (type === 'window') {
-    destType = DropType.WINDOW
-  } else if (type === 'note') {
-    destType = DropType.NOTE
-  } else if (type === 'separator') {
-    destType = DropType.SEPARATOR
-  } else if (type === 'tree-end') {
-    destType = DropType.TREE_END
-  }
+  const destType = dropTypeForAttribute(type)
   DragAndDrop.dragState.destinationType = destType
 
   if (destType === DropType.OTHER) return
@@ -1300,9 +1437,27 @@ function draggedItemsCrossPrivateWindowBoundary(
   targetWindow: Window,
   includeDescendants: boolean,
 ): boolean {
+  // Depends only on the target's privacy, so it is computed once per kind.
+  return memoForItems(
+    draggedItems,
+    `crossesPrivate|${Boolean(targetWindow.incognito)}|${includeDescendants}`,
+    () =>
+      computeDraggedItemsCrossPrivateWindowBoundary(
+        draggedItems,
+        targetWindow,
+        includeDescendants,
+      ),
+  )
+}
+
+function computeDraggedItemsCrossPrivateWindowBoundary(
+  draggedItems: TreeItem[],
+  targetWindow: Window,
+  includeDescendants: boolean,
+): boolean {
   const candidates = new Map(draggedItems.map((item) => [item.uid, item]))
   if (includeDescendants) {
-    for (const descendantUid of collectDescendantUids(draggedItems, true)) {
+    for (const descendantUid of draggedDescendantUids(draggedItems)) {
       const descendant = getTreeItem(descendantUid)
       if (descendant) candidates.set(descendant.uid, descendant)
     }
@@ -1384,12 +1539,10 @@ function isSelfOrDescendantParentDrop(
     : getDropParentUidAfterMovingWithoutDescendants(draggedItems, dropParentUid)
   if (!effectiveDropParentUid) return false
 
-  const draggedNotes = draggedItems.filter(
-    (item) => item.type === TreeItemType.NOTE,
-  )
   return (
-    draggedNotes.some((item) => effectiveDropParentUid === item.uid) ||
-    collectDescendantUids(draggedNotes, false).has(effectiveDropParentUid)
+    draggedNotes(draggedItems).some(
+      (item) => effectiveDropParentUid === item.uid,
+    ) || draggedNoteDescendantUids(draggedItems).has(effectiveDropParentUid)
   )
 }
 
@@ -1428,6 +1581,10 @@ function getDropParentUidForValidation(
 }
 
 function getEffectiveDragType(items: TreeItem[]): DragType | null {
+  return memoForItems(items, 'dragType', () => computeEffectiveDragType(items))
+}
+
+function computeEffectiveDragType(items: TreeItem[]): DragType | null {
   const hasWindow = items.some((item) => item.type === TreeItemType.WINDOW)
   const hasTab = items.some((item) => item.type === TreeItemType.TAB)
 
@@ -1473,12 +1630,13 @@ function shouldIncludeDescendantsForDraggedItems(items: TreeItem[]): boolean {
 function includedDraggedNoteDescendantsContainWindow(
   items: TreeItem[],
 ): boolean {
-  const notes = items.filter((item) => item.type === TreeItemType.NOTE)
-  if (notes.length === 0) return false
-  for (const uid of collectDescendantUids(notes, false)) {
-    if (SessionTree.windowsByUid.has(uid)) return true
-  }
-  return false
+  return memoForItems(items, 'noteDescendantsContainWindow', () => {
+    if (draggedNotes(items).length === 0) return false
+    for (const uid of draggedNoteDescendantUids(items)) {
+      if (SessionTree.windowsByUid.has(uid)) return true
+    }
+    return false
+  })
 }
 
 /**
@@ -1492,7 +1650,27 @@ function includedDraggedDescendantsContainDestination(
   items: TreeItem[],
   destinationId: UID,
 ): boolean {
-  return collectDescendantUids(items, true).has(destinationId)
+  return draggedDescendantUids(items).has(destinationId)
+}
+
+/** Descendants of the dragged items, including nested windows' children. */
+function draggedDescendantUids(items: TreeItem[]): Set<UID> {
+  return memoForItems(items, 'descendants', () =>
+    collectDescendantUids(items, true),
+  )
+}
+
+function draggedNotes(items: TreeItem[]): TreeItem[] {
+  return memoForItems(items, 'notes', () =>
+    items.filter((item) => item.type === TreeItemType.NOTE),
+  )
+}
+
+/** Descendants of the dragged notes, not counting nested windows' children. */
+function draggedNoteDescendantUids(items: TreeItem[]): Set<UID> {
+  return memoForItems(items, 'noteDescendants', () =>
+    collectDescendantUids(draggedNotes(items), false),
+  )
 }
 
 /**

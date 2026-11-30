@@ -572,26 +572,25 @@ body,
   margin: 0;
 }
 
-.tree-item.drag-over-tree-end::after,
-.tree-end-drop-target.drag-over-tree-end::before {
+/* Always present and only recoloured, like the row markers in
+   tree-item.css, so showing it does not reflow the tree. */
+.tree-end-drop-target::before {
+  background: transparent;
+  border-radius: 2px;
   content: '';
-  position: absolute;
+  height: 2px;
   left: calc(
     16px + var(--tree-root-step) + var(--prepend-width, 16px) *
       (var(--drop-indent-level, 0) + 1)
   );
+  pointer-events: none;
+  position: absolute;
   right: 8px;
-  height: 2px;
-  background: var(--drag-and-drop-foreground);
+  top: -1px;
   z-index: 20;
-  border-radius: 2px;
-}
-
-.tree-item.drag-over-tree-end::after {
-  bottom: -1px;
 }
 
 .tree-end-drop-target.drag-over-tree-end::before {
-  top: -1px;
+  background: var(--drag-and-drop-foreground);
 }
 </style>

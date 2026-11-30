@@ -138,6 +138,31 @@ describe('background tree properties', () => {
     )
   })
 
+  it('locates every item in the list that holds it', () => {
+    fc.assert(
+      fc.property(richTreeSpecArbitrary, (spec) => {
+        resetTree()
+        materializeTree(spec)
+
+        const lists: TreeItem[][] = [
+          Tree.Items as TreeItem[],
+          ...[...Tree.windowsByUid.values()].map(
+            (window) => window.children as TreeItem[],
+          ),
+        ]
+        for (const children of lists) {
+          children.forEach((item, index) => {
+            const location = Tree.findItemLocation(item.uid)
+            expect(location?.item).toBe(item)
+            expect(location?.children).toBe(children)
+            expect(location?.index).toBe(index)
+          })
+        }
+      }),
+      { numRuns: PROPERTY_RUNS },
+    )
+  })
+
   it('covers all supported item and tab state variants in a rich tree', () => {
     resetTree()
     materializeTree({

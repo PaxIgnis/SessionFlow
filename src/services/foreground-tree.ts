@@ -11,13 +11,46 @@ import {
   TreeItemType,
   Window,
 } from '@/types/session-tree'
-import { ref } from 'vue'
+import { ref, toRaw } from 'vue'
 
+/** Structural equality for the plain, cloned values a tree item holds. */
+function isSameValue(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true
+  if (
+    typeof left !== 'object' ||
+    typeof right !== 'object' ||
+    left === null ||
+    right === null ||
+    Array.isArray(left) !== Array.isArray(right)
+  ) {
+    return false
+  }
+  const leftRecord = left as Record<string, unknown>
+  const rightRecord = right as Record<string, unknown>
+  const keys = Object.keys(leftRecord)
+  if (keys.length !== Object.keys(rightRecord).length) return false
+  return keys.every(
+    (key) =>
+      Object.prototype.hasOwnProperty.call(rightRecord, key) &&
+      isSameValue(leftRecord[key], rightRecord[key]),
+  )
+}
+
+/*
+ * Writes only the properties whose value changed.
+ */
 function updateObjectProperties<T extends object>(
   target: T,
   source: Partial<T>,
 ): void {
+  const raw = toRaw(target) as Record<string, unknown>
   Object.entries(source).forEach(([key, value]) => {
+    if (
+      Object.prototype.hasOwnProperty.call(raw, key) &&
+      isSameValue(toRaw(raw[key]), value)
+    ) {
+      return
+    }
     ;(target as Record<string, unknown>)[key] = value
   })
 }
@@ -28,7 +61,7 @@ function replaceObjectProperties<T extends object>(
   preservedKeys: string[] = [],
 ): void {
   const preserved = new Set(preservedKeys)
-  Object.keys(target).forEach((key) => {
+  Object.keys(toRaw(target)).forEach((key) => {
     if (
       !preserved.has(key) &&
       !Object.prototype.hasOwnProperty.call(source, key)
@@ -37,6 +70,18 @@ function replaceObjectProperties<T extends object>(
     }
   })
   updateObjectProperties(target, source)
+}
+
+/** Replaces a list's contents unless it already holds the same items in order. */
+function replaceListContents<T>(target: T[], next: T[]): void {
+  const raw = toRaw(target)
+  if (
+    raw.length === next.length &&
+    raw.every((item, index) => toRaw(item) === toRaw(next[index]))
+  ) {
+    return
+  }
+  target.splice(0, target.length, ...next)
 }
 
 function updateTreeItemInPlace(target: TreeItem, source: TreeItem): void {
@@ -76,7 +121,7 @@ function reconcileChildren(
     return structuredClone(sourceChild)
   })
 
-  targetChildren.splice(0, targetChildren.length, ...nextChildren)
+  replaceListContents(targetChildren, nextChildren)
 }
 
 function indexExistingItems(items: TreeItem[]): Map<UID, TreeItem> {
@@ -101,11 +146,7 @@ function reconcileSnapshotItem(
     const nextChildren = children.map((child) =>
       reconcileSnapshotItem(child, existingByUid),
     ) as Window['children']
-    targetWindow.children.splice(
-      0,
-      targetWindow.children.length,
-      ...nextChildren,
-    )
+    replaceListContents(targetWindow.children, nextChildren)
     return targetWindow
   }
 
@@ -124,7 +165,7 @@ function reconcileTreeItems(
   const nextItems = sourceItems.map((sourceItem) =>
     reconcileSnapshotItem(sourceItem, existingByUid),
   )
-  targetItems.splice(0, targetItems.length, ...nextItems)
+  replaceListContents(targetItems, nextItems)
 }
 
 function getChildren(item: TreeItem): TreeItem[] {

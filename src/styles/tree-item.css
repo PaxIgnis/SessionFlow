@@ -764,35 +764,43 @@
   user-select: none;
 }
 
-/* Drag-over visual indicators */
-.tree-item.drag-over-above::before {
+/* Drag-over visual indicators. Every row always has both lines and a marker
+   only changes their colour. */
+.tree-item::before,
+.tree-item::after {
+  background: transparent;
+  border-radius: 2px;
   content: '';
-  position: absolute;
+  height: 2px;
   left: calc(
     16px + var(--tree-root-step) + var(--prepend-width, 16px) *
       (var(--indent-level, 0) + 1)
   );
+  pointer-events: none;
+  position: absolute;
   right: 8px;
-  height: 2px;
-  top: -1px;
-  background: var(--drag-and-drop-foreground);
   z-index: 20;
-  border-radius: 2px;
 }
 
-.tree-item.drag-over-below::after {
-  content: '';
-  position: absolute;
+.tree-item::before {
+  top: -1px;
+}
+
+.tree-item::after {
+  bottom: -1px;
+}
+
+.tree-item.drag-over-above::before,
+.tree-item.drag-over-below::after,
+.tree-item.drag-over-tree-end::after {
+  background: var(--drag-and-drop-foreground);
+}
+
+.tree-item.drag-over-tree-end::after {
   left: calc(
     16px + var(--tree-root-step) + var(--prepend-width, 16px) *
-      (var(--indent-level, 0) + 1)
+      (var(--drop-indent-level, 0) + 1)
   );
-  right: 8px;
-  height: 2px;
-  bottom: -1px;
-  background: var(--drag-and-drop-foreground);
-  z-index: 20;
-  border-radius: 2px;
 }
 
 .tree-item.drag-over-mid,
