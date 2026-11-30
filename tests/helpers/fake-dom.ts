@@ -20,6 +20,21 @@ export function installFakeDocument(
   elements: FakeDragTarget[] = [],
 ): () => void {
   const originalDocument = globalThis.document
+  const originalCss = globalThis.CSS
+  const matches = (element: FakeDragTarget, selector: string) => {
+    const classNames = Array.from(
+      selector.replace(/\[[^\]]*\]/g, '').matchAll(/\.([\w-]+)/g),
+      (match) => match[1],
+    )
+    const attributes = Array.from(
+      selector.matchAll(/\[([\w-]+)="([^"]*)"\]/g),
+      (match) => [match[1], match[2]] as const,
+    )
+    return (
+      classNames.every((className) => element.classList.contains(className)) &&
+      attributes.every(([name, value]) => element.getAttribute(name) === value)
+    )
+  }
   const fakeDocument = {
     querySelectorAll: (selector: string) => {
       const classNames = Array.from(
@@ -30,15 +45,25 @@ export function installFakeDocument(
         classNames.some((className) => element.classList.contains(className)),
       )
     },
+    querySelector: (selector: string) =>
+      elements.find((element) => matches(element, selector)) ?? null,
   } as unknown as Document
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     value: fakeDocument,
   })
+  Object.defineProperty(globalThis, 'CSS', {
+    configurable: true,
+    value: originalCss ?? { escape: (value: string) => value },
+  })
   return () => {
     Object.defineProperty(globalThis, 'document', {
       configurable: true,
       value: originalDocument,
+    })
+    Object.defineProperty(globalThis, 'CSS', {
+      configurable: true,
+      value: originalCss,
     })
   }
 }

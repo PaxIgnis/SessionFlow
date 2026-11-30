@@ -995,9 +995,32 @@ export function getTargetIndex(
   return getSubtreeEndIndex(children, parentIndex)
 }
 
-function getSubtreeEndIndex(children: TreeItem[], parentIndex: number): number {
+function buildUidMap(children: TreeItem[]): Map<UID, TreeItem> {
+  return new Map(children.map((item) => [item.uid, item] as const))
+}
+
+/**
+ * Returns each container's uid map, building it once. Use it within one
+ * operation that does not add or remove items, so the maps stay current.
+ */
+function createUidMapLookup(): (children: TreeItem[]) => Map<UID, TreeItem> {
+  const maps = new Map<TreeItem[], Map<UID, TreeItem>>()
+  return (children) => {
+    let byUid = maps.get(children)
+    if (!byUid) {
+      byUid = buildUidMap(children)
+      maps.set(children, byUid)
+    }
+    return byUid
+  }
+}
+
+function getSubtreeEndIndex(
+  children: TreeItem[],
+  parentIndex: number,
+  byUid: Map<UID, TreeItem> = buildUidMap(children),
+): number {
   const parent = children[parentIndex]
-  const byUid = new Map(children.map((item) => [item.uid, item] as const))
   let index = parentIndex + 1
   while (
     index < children.length &&
@@ -1454,9 +1477,7 @@ function prepareItemsForBrowserBackedTreeMove(
   const movingToTopLevel = !destination.parent && !targetWindowUid
   const destinationParent = destination.parent
   const blocksDroppedOntoDescendants = destinationParent
-    ? ancestryBlocks.filter((block) =>
-        isDestinationDescendantOfBlock(destinationParent, block),
-      )
+    ? blocksContainingDestination(destinationParent, ancestryBlocks)
     : []
   const blocksDroppedOntoMovedRoots = destinationParent
     ? moveBlocks.filter((block) => destinationParent.uid === block.root.uid)
@@ -1564,9 +1585,7 @@ function moveNonTabTreeItems(
   const movingToTopLevel = !destination.parent && !targetWindowUid
   const destinationParent = destination.parent
   const blocksDroppedOntoDescendants = destinationParent
-    ? ancestryBlocks.filter((block) =>
-        isDestinationDescendantOfBlock(destinationParent, block),
-      )
+    ? blocksContainingDestination(destinationParent, ancestryBlocks)
     : []
 
   if (
@@ -2473,9 +2492,14 @@ function buildMoveBlocks(
     return 0
   })
 
+  const uidMapFor = createUidMapLookup()
   return locations.map((location) => {
     const endIndex = includeDescendants
-      ? getSubtreeEndIndex(location.children, location.index)
+      ? getSubtreeEndIndex(
+          location.children,
+          location.index,
+          uidMapFor(location.children),
+        )
       : location.index + 1
     return {
       root: location.item,
@@ -2582,9 +2606,26 @@ function blockHasInvalidTopLevelDescendants(block: MoveBlock): boolean {
 function isDestinationDescendantOfBlock(
   parent: TreeItem,
   block: MoveBlock,
+  byUid: Map<UID, TreeItem> = buildUidMap(block.children),
 ): boolean {
-  const byUid = new Map(block.children.map((item) => [item.uid, item] as const))
   return isDescendantOf(parent, block.root.uid, byUid)
+}
+
+/**
+ * Lists the blocks whose subtree contains the destination parent.
+ *
+ * @param {TreeItem} parent - Destination parent item.
+ * @param {MoveBlock[]} blocks - Move blocks to inspect.
+ * @returns {MoveBlock[]} The blocks the parent is inside.
+ */
+function blocksContainingDestination(
+  parent: TreeItem,
+  blocks: MoveBlock[],
+): MoveBlock[] {
+  const uidMapFor = createUidMapLookup()
+  return blocks.filter((block) =>
+    isDestinationDescendantOfBlock(parent, block, uidMapFor(block.children)),
+  )
 }
 
 function hasSelectedAncestor(item: TreeItem, selected: Set<UID>): boolean {
@@ -2604,6 +2645,17 @@ function hasSelectedAncestor(item: TreeItem, selected: Set<UID>): boolean {
  * @returns {ItemLocation | undefined} The item location, or undefined when the item is not found.
  */
 export function findItemLocation(uid: UID): ItemLocation | undefined {
+  // Fast path: a window child is found through its window instead of a
+  // search of every list.
+  const indexed = getItemByUid(uid)
+  if (indexed && indexed.type !== TreeItemType.WINDOW && indexed.windowUid) {
+    const children = Tree.windowsByUid.get(indexed.windowUid)?.children as
+      | TreeItem[]
+      | undefined
+    const index = children?.indexOf(indexed) ?? -1
+    if (children && index !== -1) return { item: indexed, children, index }
+  }
+
   const topLevelItems = Tree.Items as TreeItem[]
   const topLevelIndex = topLevelItems.findIndex((item) => item.uid === uid)
   if (topLevelIndex !== -1) {
@@ -2631,15 +2683,20 @@ function isValidDestination(
 
   if (!parent) return canContainTreeItems(parent, movingItems)
 
+  let parentContainer: Map<UID, TreeItem> | null | undefined
+  const parentContainerByUid = () => {
+    if (parentContainer === undefined) {
+      const location = findItemLocation(parent.uid)
+      parentContainer = location ? buildUidMap(location.children) : null
+    }
+    return parentContainer
+  }
   if (
     moveBlocks.some((block) => {
       if (parent.uid === block.root.uid) return true
       if (rootsMovedWithoutDescendants.has(block.root.uid)) return false
-      const location = findItemLocation(parent.uid)
-      if (!location) return false
-      const byUid = new Map(
-        location.children.map((child) => [child.uid, child] as const),
-      )
+      const byUid = parentContainerByUid()
+      if (!byUid) return false
       return isDescendantOf(parent, block.root.uid, byUid)
     })
   ) {
