@@ -1,6 +1,7 @@
 import { ContextMenu } from '@/services/context-menu'
 import { SessionTree } from '@/services/foreground-tree'
 import { Selection } from '@/services/selection'
+import { withActionItemsCache } from '@/services/selection-actions'
 import {
   ContextMenuConfig,
   ContextMenuItem,
@@ -71,6 +72,10 @@ export function open(type: ContextMenuType): void {
 export function createContextMenuItems(
   config: ContextMenuConfig,
 ): ContextMenuItem[] {
+  return withActionItemsCache(() => buildContextMenuItems(config))
+}
+
+function buildContextMenuItems(config: ContextMenuConfig): ContextMenuItem[] {
   const items: ContextMenuItem[] = []
   config.forEach((item) => {
     if (item.type === ContextMenuItemType.Action) {

@@ -1449,10 +1449,12 @@ function getCommandCoordination(message: Messages.SessionTreeMessage):
     message.action === 'saveTab' ||
     message.action === 'focusTab' ||
     message.action === 'reloadTab' ||
-    message.action === 'unloadTab' ||
-    message.action === 'setTabContainer'
+    message.action === 'unloadTab'
   ) {
     return { itemUids: [message.tabUid], coalesce: true }
+  }
+  if (message.action === 'setTabsContainer') {
+    return { itemUids: message.tabUids, coalesce: false }
   }
   if (
     message.action === 'openWindow' ||
@@ -1489,8 +1491,8 @@ async function dispatchCommandNow(
     await Tree.saveTab(message)
   } else if (message.action === 'openTab') {
     await Tree.openTab(message)
-  } else if (message.action === 'setTabContainer') {
-    await Tree.setTabContainer(message)
+  } else if (message.action === 'setTabsContainer') {
+    return Tree.setTabsContainer(message)
   } else if (message.action === 'createContainer') {
     return Tree.createContainer(message)
   } else if (message.action === 'reloadTab') {

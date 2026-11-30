@@ -43,13 +43,8 @@ describe('foreground message helpers', () => {
     expect(sendTreeCommand.mock.calls.map(([message]) => message)).toEqual([
       { action: 'createContainer', ...details },
       {
-        action: 'setTabContainer',
-        tabUid: 'saved',
-        cookieStoreId: 'firefox-container-new',
-      },
-      {
-        action: 'setTabContainer',
-        tabUid: 'live',
+        action: 'setTabsContainer',
+        tabUids: ['saved', 'live'],
         cookieStoreId: 'firefox-container-new',
       },
     ])
@@ -73,8 +68,16 @@ describe('foreground message helpers', () => {
       .mockResolvedValueOnce({
         createdContainerStoreId: 'firefox-container-new',
       })
-      .mockRejectedValueOnce(new Error('tab replacement failed'))
-      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({
+        warnings: [
+          {
+            code: 'container-change-partial',
+            message:
+              'Session Flow could not change the container for 1 of 2 tabs.',
+            affectedCount: 1,
+          },
+        ],
+      })
     await expect(
       createContainer({ name: 'New', color: 'blue', icon: 'circle' }, [
         'first' as UID,
@@ -103,37 +106,38 @@ describe('foreground message helpers', () => {
     await expect(createContainer(details)).rejects.toThrow('creation failed')
     expect(showNotification).not.toHaveBeenCalled()
   })
-  it('sends distinct container commands and reports partial failures', async () => {
+  it('sends one container command for the distinct tabs', async () => {
     const { setTabsContainer } = await import('@/services/foreground-messages')
-    sendTreeCommand
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new Error('container deleted'))
     await setTabsContainer(
       ['first' as UID, 'first' as UID, 'second' as UID],
       'firefox-container-1',
     )
     expect(sendTreeCommand.mock.calls.map(([message]) => message)).toEqual([
       {
-        action: 'setTabContainer',
-        tabUid: 'first',
-        cookieStoreId: 'firefox-container-1',
-      },
-      {
-        action: 'setTabContainer',
-        tabUid: 'second',
+        action: 'setTabsContainer',
+        tabUids: ['first', 'second'],
         cookieStoreId: 'firefox-container-1',
       },
     ])
-    expect(showNotification).toHaveBeenCalledWith(
-      'Session Flow could not change the container for 1 of 2 tabs.',
-    )
+
     sendTreeCommand.mockClear()
     await setTabsContainer(['first' as UID])
     expect(sendTreeCommand).toHaveBeenCalledWith({
-      action: 'setTabContainer',
-      tabUid: 'first',
+      action: 'setTabsContainer',
+      tabUids: ['first'],
       cookieStoreId: undefined,
     })
+  })
+
+  it('reports a failed container command for every tab', async () => {
+    const { setTabsContainer } = await import('@/services/foreground-messages')
+    sendTreeCommand.mockRejectedValueOnce(new Error('container deleted'))
+
+    await setTabsContainer(['first' as UID, 'second' as UID], 'firefox-1')
+
+    expect(showNotification).toHaveBeenCalledWith(
+      'Session Flow could not change the container for 2 of 2 tabs.',
+    )
   })
 
   beforeEach(() => {

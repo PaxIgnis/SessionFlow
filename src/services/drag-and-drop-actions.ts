@@ -86,7 +86,12 @@ export function collectDraggedItemsWithIncludedChildren(
     return items
   }
 
+  // Sets and per-window indexes instead of searching the selection and the
+  // window once per item
   const additionalItems: TreeItem[] = []
+  const knownUids = new Set(items.map((item) => item.uid))
+  const scannedUids = new Set<UID>()
+  const windowIndexes = new Map<UID, Map<UID, number>>()
   for (const item of items) {
     if (item.type !== TreeItemType.TAB) continue
     const shouldInclude =
@@ -94,25 +99,30 @@ export function collectDraggedItemsWithIncludedChildren(
       (includeChildrenOfSelectedItems === 'always' ||
         (item.collapsed && includeChildrenOfSelectedItems === 'collapsed'))
     if (!shouldInclude) continue
+    // A dragged ancestor's scan already covered this item's descendants.
+    if (scannedUids.has(item.uid)) continue
 
     const window = windowsByUid.get(item.windowUid)
     if (!window) continue
+    const children = toRaw(window.children) as TreeItem[]
+    let windowIndex = windowIndexes.get(window.uid)
+    if (!windowIndex) {
+      windowIndex = new Map(children.map((child, index) => [child.uid, index]))
+      windowIndexes.set(window.uid, windowIndex)
+    }
 
-    const parentIndex = window.children.findIndex(
-      (child) => child.uid === item.uid,
-    )
-    if (parentIndex === -1) continue
+    const parentIndex = windowIndex.get(item.uid)
+    if (parentIndex === undefined) continue
 
     const parentIndent = item.indentLevel ?? 1
-    for (let i = parentIndex + 1; i < window.children.length; i++) {
-      const child = window.children[i]
-      const indent = child.indentLevel ?? 0
+    for (let i = parentIndex + 1; i < children.length; i++) {
+      const rawChild = children[i]
+      const indent = rawChild.indentLevel ?? 0
       if (indent <= parentIndent) break
-      if (
-        !items.some((existing) => existing.uid === child.uid) &&
-        !additionalItems.some((existing) => existing.uid === child.uid)
-      ) {
-        additionalItems.push(child)
+      scannedUids.add(rawChild.uid)
+      if (!knownUids.has(rawChild.uid)) {
+        knownUids.add(rawChild.uid)
+        additionalItems.push(window.children[i])
       }
     }
   }
