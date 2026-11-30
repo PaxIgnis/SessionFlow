@@ -8,13 +8,14 @@ import {
 } from '@/services/selection-actions'
 import { Settings } from '@/services/settings'
 import { ContextMenuItem } from '@/types/context-menu'
+import { toRaw } from 'vue'
 import {
   canDecreaseIndentSelectedItems,
   canIncreaseIndentSelectedItems,
 } from '@/services/context-menu-actions'
 
 function selectedItems() {
-  return Selection.selectedItems.value.map((selected) => selected.item)
+  return toRaw(Selection.selectedItems.value).map((selected) => selected.item)
 }
 
 function duplicateScope(): ContextMenuDescendantScope {

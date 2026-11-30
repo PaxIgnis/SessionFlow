@@ -44,6 +44,13 @@ export interface PinTabsMessage {
   tabUids: UID[]
 }
 
+export interface SetTabsContainerMessage {
+  action: 'setTabsContainer'
+  tabUids: UID[]
+  /** Omit to clear the container. */
+  cookieStoreId?: string
+}
+
 export interface SetTabContainerMessage {
   action: 'setTabContainer'
   tabUid: UID
@@ -285,7 +292,7 @@ export type SessionTreeMessage =
   | RemoveSeparatorMessage
   | SaveAndRemoveWindowMessage
   | SaveTabMessage
-  | SetTabContainerMessage
+  | SetTabsContainerMessage
   | TreeItemIndentDecreaseMessage
   | TreeItemIndentIncreaseMessage
   | ToggleCollapseTabMessage

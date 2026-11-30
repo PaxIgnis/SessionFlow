@@ -37,10 +37,7 @@ export function createSeparator(parentUid?: UID, index?: number): UID {
   if (parent) parent.isParent = true
 
   Tree.recomputeSessionTree(false)
-  emitTreeDelta({
-    op: 'treeReplaced',
-    treeItems: structuredClone(Tree.Items),
-  })
+  Tree.publishTreeReplaced()
   return separator.uid
 }
 
@@ -191,10 +188,7 @@ function decreaseFromWindowRoot(separator: Separator): void {
   }
 
   Tree.recomputeSessionTree(false)
-  emitTreeDelta({
-    op: 'treeReplaced',
-    treeItems: structuredClone(Tree.Items),
-  })
+  Tree.publishTreeReplaced()
 }
 
 function subtreeEndIndex(items: TreeItem[], parentIndex: number): number {
@@ -236,9 +230,6 @@ export function removeSeparator(
 
   if (recompute) Tree.recomputeSessionTree(false)
   if (emitDelta) {
-    emitTreeDelta({
-      op: 'treeReplaced',
-      treeItems: structuredClone(Tree.Items),
-    })
+    Tree.publishTreeReplaced()
   }
 }

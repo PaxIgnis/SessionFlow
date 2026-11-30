@@ -12,6 +12,7 @@ import { Settings } from '@/services/settings'
 import { canUnloadTab } from '@/services/tree-utils'
 import { ContextMenuItem } from '@/types/context-menu'
 import { State, type Tab, TreeItemType } from '@/types/session-tree'
+import { toRaw } from 'vue'
 
 export const contextMenuItemsTab: Record<string, () => ContextMenuItem> = {
   setContainer: () => {
@@ -175,7 +176,7 @@ export const contextMenuItemsTab: Record<string, () => ContextMenuItem> = {
 
 function selectedTabsForScope(scope: ContextMenuDescendantScope): Tab[] {
   return collectContextMenuActionItems(
-    Selection.selectedItems.value.map((selected) => selected.item),
+    toRaw(Selection.selectedItems.value).map((selected) => selected.item),
     scope,
   ).filter((item): item is Tab => item.type === TreeItemType.TAB)
 }

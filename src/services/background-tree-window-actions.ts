@@ -210,10 +210,7 @@ export function removeWindow(
     if (recompute) Tree.recomputeSessionTree(emitDelta)
     if (emitDelta) {
       if (oldParent) {
-        emitTreeDelta({
-          op: 'treeReplaced',
-          treeItems: structuredClone(Tree.Items),
-        })
+        Tree.publishTreeReplaced()
       } else {
         emitTreeDelta({
           op: 'windowRemoved',

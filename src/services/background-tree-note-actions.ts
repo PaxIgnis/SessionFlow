@@ -41,10 +41,7 @@ export function createNote(
   if (parent) parent.isParent = true
 
   Tree.recomputeSessionTree(false)
-  emitTreeDelta({
-    op: 'treeReplaced',
-    treeItems: structuredClone(Tree.Items),
-  })
+  Tree.publishTreeReplaced()
   return note.uid
 }
 
@@ -142,10 +139,7 @@ export function toggleCollapseNote(noteUid: UID): void {
   }
 
   Tree.recomputeSessionTree(false)
-  emitTreeDelta({
-    op: 'treeReplaced',
-    treeItems: structuredClone(Tree.Items),
-  })
+  Tree.publishTreeReplaced()
 }
 
 /**
@@ -191,9 +185,6 @@ export function removeNote(
 
   if (recompute) Tree.recomputeSessionTree(false)
   if (emitDelta) {
-    emitTreeDelta({
-      op: 'treeReplaced',
-      treeItems: structuredClone(Tree.Items),
-    })
+    Tree.publishTreeReplaced()
   }
 }

@@ -1,4 +1,4 @@
-import { i18n } from '@/services/i18n'
+import { formatNumber, i18n } from '@/services/i18n'
 import { Tree } from '@/services/background-tree'
 import { OnCreatedQueue } from '@/services/background-on-created-queue'
 import {
@@ -10,8 +10,14 @@ import {
   CONTAINER_RECOVERY_STALE_ERROR,
   type ContainerRecoveryStrategy,
   type SetTabContainerMessage,
+  type SetTabsContainerMessage,
 } from '@/types/messages'
-import { State, type ContainerMetadata, type Tab } from '@/types/session-tree'
+import {
+  State,
+  type ContainerMetadata,
+  type Tab,
+  type Window,
+} from '@/types/session-tree'
 import type { SessionTreeCommandResult } from '@/types/runtime-port-service'
 
 type ContextualIdentityChangeInfo = {
@@ -143,19 +149,93 @@ export function resetContainerState(): void {
 export async function setTabContainer(
   message: Omit<SetTabContainerMessage, 'action'>,
 ): Promise<void> {
-  const tab = Tree.tabsByUid.get(message.tabUid)
+  const { tab, window } = containerTarget(message.tabUid, message.cookieStoreId)
+  const container = await resolveRequestedContainer(message.cookieStoreId)
+  await applyTabContainer(tab, window, container)
+}
+
+/**
+ * Moves several tabs into a container, or out of one, with one command. The
+ * container list is read from Firefox once, saved tabs are updated together,
+ * and open tabs are replaced one at a time.
+ *
+ * @returns A warning when some tabs could not be changed.
+ */
+export async function setTabsContainer(
+  message: Omit<SetTabsContainerMessage, 'action'>,
+): Promise<SessionTreeCommandResult | void> {
+  const tabUids = [...new Set(message.tabUids)]
+  if (tabUids.length === 0) return
+  const container = await resolveRequestedContainer(message.cookieStoreId)
+
+  let failedCount = 0
+  const openTargets: Array<{ tab: Tab; window: Window }> = []
+  for (const tabUid of tabUids) {
+    try {
+      const target = containerTarget(tabUid, message.cookieStoreId)
+      if (target.tab.state === State.SAVED) {
+        Tree.updateTab({ tabUid: target.tab.uid }, { container })
+      } else {
+        openTargets.push(target)
+      }
+    } catch (error) {
+      failedCount += 1
+      console.error(`Failed to change the container of tab ${tabUid}:`, error)
+    }
+  }
+  for (const { tab, window } of openTargets) {
+    try {
+      await applyTabContainer(tab, window, container)
+    } catch (error) {
+      failedCount += 1
+      console.error(`Failed to change the container of tab ${tab.uid}:`, error)
+    }
+  }
+
+  if (failedCount === 0) return
+  return {
+    warnings: [
+      {
+        code: 'container-change-partial',
+        message: i18n.t('containerChangeFailed', [
+          formatNumber(failedCount),
+          formatNumber(tabUids.length),
+        ]),
+        affectedCount: failedCount,
+      },
+    ],
+  }
+}
+
+function containerTarget(
+  tabUid: UID,
+  cookieStoreId: string | undefined,
+): { tab: Tab; window: Window } {
+  const tab = Tree.tabsByUid.get(tabUid)
   if (!tab) throw new Error(i18n.t('savedTabNotFound'))
   const window = Tree.windowsByUid.get(tab.windowUid)
   if (!window) throw new Error(i18n.t('savedTabWindowNotFound'))
-
-  let container: ContainerMetadata | undefined
-  if (message.cookieStoreId !== undefined) {
-    if (window.incognito) throw new Error(i18n.t('containerPrivateUnavailable'))
-    await refreshContainersFromFirefox()
-    container = containerForCookieStore(message.cookieStoreId)
-    if (!container) throw new Error(i18n.t('containerSelectionUnavailable'))
+  if (cookieStoreId !== undefined && window.incognito) {
+    throw new Error(i18n.t('containerPrivateUnavailable'))
   }
+  return { tab, window }
+}
 
+async function resolveRequestedContainer(
+  cookieStoreId: string | undefined,
+): Promise<ContainerMetadata | undefined> {
+  if (cookieStoreId === undefined) return undefined
+  await refreshContainersFromFirefox()
+  const container = containerForCookieStore(cookieStoreId)
+  if (!container) throw new Error(i18n.t('containerSelectionUnavailable'))
+  return container
+}
+
+async function applyTabContainer(
+  tab: Tab,
+  window: Window,
+  container: ContainerMetadata | undefined,
+): Promise<void> {
   if (tab.state === State.SAVED) {
     Tree.updateTab({ tabUid: tab.uid }, { container })
     return

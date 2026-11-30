@@ -25,7 +25,10 @@ export type SessionTreePortRequest =
   | SessionTreePortCommandRequest
 
 export interface SessionTreeCommandWarning {
-  code: 'tab-group-restore-partial' | 'tabs-not-opened'
+  code:
+    | 'container-change-partial'
+    | 'tab-group-restore-partial'
+    | 'tabs-not-opened'
   message: string
   affectedCount: number
 }

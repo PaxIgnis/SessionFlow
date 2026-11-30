@@ -463,6 +463,47 @@ function tabContainersMatch(savedTab: Tab, openTab: browser.tabs.Tab): boolean {
   return savedStoreId === openStoreId
 }
 
+let treeReplacedHolds = 0
+let treeReplacedPending = false
+
+/**
+ * Sends the whole session tree to the session tree views. Inside
+ * holdTreeReplaced, the tree is sent once when the outermost hold ends.
+ */
+export function publishTreeReplaced(): void {
+  if (treeReplacedHolds > 0) {
+    treeReplacedPending = true
+    return
+  }
+  emitTreeDelta({
+    op: 'treeReplaced',
+    treeItems: structuredClone(Tree.Items),
+  })
+}
+
+/**
+ * Runs `action` and publishes the whole tree at most once, after it ends.
+ * Commands that move items one at a time would otherwise copy and send the
+ * whole tree, and the views re-render it, after every item. Other deltas are
+ * still sent as they happen; the final tree supersedes them.
+ *
+ * @param action - The tree edits to publish together.
+ */
+export async function holdTreeReplaced<T>(
+  action: () => Promise<T>,
+): Promise<T> {
+  treeReplacedHolds += 1
+  try {
+    return await action()
+  } finally {
+    treeReplacedHolds -= 1
+    if (treeReplacedHolds === 0 && treeReplacedPending) {
+      treeReplacedPending = false
+      publishTreeReplaced()
+    }
+  }
+}
+
 let recomputeDeferrals = 0
 let deferredRecompute: { emitDelta: boolean } | undefined
 
@@ -706,10 +747,7 @@ export async function appendTreeItemsAfterPersist(
     Tree.Items.push(...persistedRestoredItems)
     rebuildUIDMaps()
     Tree.recomputeSessionTree(false)
-    emitTreeDelta({
-      op: 'treeReplaced',
-      treeItems: structuredClone(Tree.Items),
-    })
+    publishTreeReplaced()
   })
 }
 
@@ -1411,10 +1449,7 @@ export function copyTreeItems(
   if (destination.parent) destination.parent.isParent = true
   Tree.recomputeSessionTree(false)
   if (emitDelta) {
-    emitTreeDelta({
-      op: 'treeReplaced',
-      treeItems: structuredClone(Tree.Items),
-    })
+    publishTreeReplaced()
   }
   return copiedRootUids
 }
@@ -1707,10 +1742,7 @@ function moveNonTabTreeItems(
   }
 
   Tree.recomputeSessionTree(false)
-  emitTreeDelta({
-    op: 'treeReplaced',
-    treeItems: structuredClone(Tree.Items),
-  })
+  publishTreeReplaced()
   return true
 }
 
@@ -2026,10 +2058,7 @@ export async function duplicateTreeItems(
   })
 
   Tree.recomputeSessionTree(false)
-  emitTreeDelta({
-    op: 'treeReplaced',
-    treeItems: structuredClone(Tree.Items),
-  })
+  publishTreeReplaced()
 
   if (Settings.values.duplicatedItemState === 'match-original') {
     await restoreClonedTabStates(clonedTabPairs)
@@ -2083,10 +2112,7 @@ export async function deleteTreeItems(itemUIDs: UID[]): Promise<void> {
   }
 
   Tree.recomputeSessionTree(false)
-  emitTreeDelta({
-    op: 'treeReplaced',
-    treeItems: structuredClone(Tree.Items),
-  })
+  publishTreeReplaced()
 
   if (failedCount > 0) {
     throw new Error(
@@ -2228,6 +2254,10 @@ function isActiveOpenTab(tab: Tab): boolean {
 }
 
 export async function treeItemIndentIncrease(itemUIDs: UID[]): Promise<void> {
+  await holdTreeReplaced(() => increaseIndentOfItems(itemUIDs))
+}
+
+async function increaseIndentOfItems(itemUIDs: UID[]): Promise<void> {
   const separatorUids: UID[] = []
 
   for (const uid of itemUIDs) {
@@ -2270,6 +2300,10 @@ export async function treeItemIndentIncrease(itemUIDs: UID[]): Promise<void> {
 }
 
 export async function treeItemIndentDecrease(itemUIDs: UID[]): Promise<void> {
+  await holdTreeReplaced(() => decreaseIndentOfItems(itemUIDs))
+}
+
+async function decreaseIndentOfItems(itemUIDs: UID[]): Promise<void> {
   for (const uid of itemUIDs) {
     const location = findItemLocation(uid)
     if (!location) continue

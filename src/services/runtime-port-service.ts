@@ -390,9 +390,9 @@ function isSessionTreeCommand(
         hasString(value, 'icon') &&
         value.icon !== ''
       )
-    case 'setTabContainer':
+    case 'setTabsContainer':
       return (
-        hasString(value, 'tabUid') &&
+        hasStringArray(value, 'tabUids') &&
         (value.cookieStoreId === undefined ||
           (hasString(value, 'cookieStoreId') && value.cookieStoreId !== ''))
       )

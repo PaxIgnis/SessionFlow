@@ -3,8 +3,8 @@ import { Selection } from '@/services/selection'
 import {
   Note,
   SelectedItem,
-  Separator,
   SelectionType,
+  Separator,
   Tab,
   TreeItem,
   TreeItemType,
@@ -145,44 +145,145 @@ export function reconcileSelection(): void {
   }
 }
 
+let actionItemsCache: Map<string, TreeItem[]> | undefined
+
+/**
+ * Runs `build` with collectContextMenuActionItems results reused for the same
+ * items and scope. A context menu builds every entry from the same selection
+ * in one synchronous call, and each entry collected it again.
+ *
+ * @param build - Synchronous work that reads the tree but does not change it.
+ */
+export function withActionItemsCache<T>(build: () => T): T {
+  if (actionItemsCache) return build()
+  actionItemsCache = new Map()
+  try {
+    return build()
+  } finally {
+    actionItemsCache = undefined
+  }
+}
+
 export function collectContextMenuActionItems(
   items: readonly TreeItem[],
   scope: ContextMenuDescendantScope,
 ): TreeItem[] {
-  const logicalItems = getLogicalTreeOrder()
-  const currentByUid = new Map(logicalItems.map((item) => [item.uid, item]))
+  if (!actionItemsCache) return collectActionItems(items, scope)
+  const key = `${scope}|${items.map((item) => item.uid).join(',')}`
+  let result = actionItemsCache.get(key)
+  if (!result) {
+    result = collectActionItems(items, scope)
+    actionItemsCache.set(key, result)
+  }
+  return result.slice()
+}
+
+function collectActionItems(
+  items: readonly TreeItem[],
+  scope: ContextMenuDescendantScope,
+): TreeItem[] {
+  // Raw lists and uid indexes
+  const positions = createTreePositionLookup()
   const includedUids = new Set<UID>()
+  const scannedDescendantUids = new Set<UID>()
 
   for (const selectedItem of items) {
-    const item = currentByUid.get(selectedItem.uid) ?? selectedItem
+    const item = toRaw(positions.current(selectedItem.uid) ?? selectedItem)
     includedUids.add(item.uid)
     if (item.type === TreeItemType.WINDOW) {
-      item.children.forEach((child) => includedUids.add(child.uid))
+      toRaw(item.children).forEach((child) => includedUids.add(child.uid))
       continue
     }
     if (scope === 'never' || (scope === 'collapsed' && !item.collapsed)) {
       continue
     }
+    // An earlier selected ancestor already added this item's descendants.
+    if (scannedDescendantUids.has(item.uid)) continue
 
-    const containingItems = item.windowUid
-      ? (SessionTree.windowsByUid.get(item.windowUid)?.children ?? [])
-      : (SessionTree.reactiveItems.value as TreeItem[])
-    const itemIndex = containingItems.findIndex(
-      (candidate) => candidate.uid === item.uid,
-    )
-    if (itemIndex === -1) continue
+    const location = positions.locate(item.uid)
+    if (!location) continue
+    const { list, index: itemIndex } = location
     const itemIndent = item.indentLevel ?? 0
-    for (let index = itemIndex + 1; index < containingItems.length; index++) {
-      const candidate = containingItems[index]
+    for (let index = itemIndex + 1; index < list.length; index++) {
+      const candidate = list[index]
       if ((candidate.indentLevel ?? 0) <= itemIndent) break
       includedUids.add(candidate.uid)
+      scannedDescendantUids.add(candidate.uid)
       if (candidate.type === TreeItemType.WINDOW) {
-        candidate.children.forEach((child) => includedUids.add(child.uid))
+        toRaw(candidate.children).forEach((child) =>
+          includedUids.add(child.uid),
+        )
       }
     }
   }
 
-  return logicalItems.filter((item) => includedUids.has(item.uid))
+  return positions.inTreeOrder(includedUids)
+}
+
+interface TreePosition {
+  list: TreeItem[]
+  index: number
+  order: [number, number]
+}
+
+/**
+ * Finds items' lists and logical order from the raw tree, building each
+ * list's uid index only when an item in it is looked up.
+ */
+function createTreePositionLookup() {
+  const topLevel = toRaw(SessionTree.reactiveItems.value) as TreeItem[]
+  // The raw index maps hold the same item objects as the reactive ones.
+  const tabs = toRaw(SessionTree.tabsByUid)
+  const windows = toRaw(SessionTree.windowsByUid)
+  const notes = toRaw(SessionTree.notesByUid)
+  const separators = toRaw(SessionTree.separatorsByUid)
+  const current = (uid: UID): TreeItem | undefined =>
+    tabs.get(uid) ?? windows.get(uid) ?? notes.get(uid) ?? separators.get(uid)
+  const indexes = new Map<TreeItem[], Map<UID, number>>()
+  const indexOf = (list: TreeItem[], uid: UID) => {
+    let index = indexes.get(list)
+    if (!index) {
+      index = new Map(list.map((item, position) => [item.uid, position]))
+      indexes.set(list, index)
+    }
+    return index.get(uid)
+  }
+
+  const locate = (uid: UID): TreePosition | undefined => {
+    const item = current(uid)
+    if (!item) return undefined
+    const windowUid =
+      item.type === TreeItemType.WINDOW ? undefined : item.windowUid
+    if (windowUid) {
+      const window = windows.get(windowUid)
+      const windowIndex = indexOf(topLevel, windowUid)
+      if (!window || windowIndex === undefined) return undefined
+      const list = toRaw(window.children) as TreeItem[]
+      const index = indexOf(list, uid)
+      if (index === undefined) return undefined
+      return { list, index, order: [windowIndex, index] }
+    }
+    const index = indexOf(topLevel, uid)
+    if (index === undefined) return undefined
+    return { list: topLevel, index, order: [index, -1] }
+  }
+
+  /** The current items for `uids` that are in the tree, in logical order. */
+  const inTreeOrder = (uids: Set<UID>): TreeItem[] => {
+    const located: Array<{ item: TreeItem; order: [number, number] }> = []
+    for (const uid of uids) {
+      const position = locate(uid)
+      const item = current(uid)
+      if (position && item) located.push({ item, order: position.order })
+    }
+    located.sort(
+      (left, right) =>
+        left.order[0] - right.order[0] || left.order[1] - right.order[1],
+    )
+    return located.map(({ item }) => item)
+  }
+
+  return { current, locate, inTreeOrder }
 }
 
 /**

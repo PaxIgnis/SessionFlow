@@ -78,20 +78,19 @@ async function settleInOrder(messages: Messages.SessionTreeMessage[]) {
 // Tab Messages
 // ==============================
 
-export function setTabsContainer(
+export async function setTabsContainer(
   tabUids: UID[],
   cookieStoreId?: string,
 ): Promise<void> {
+  const uniqueUids = [...new Set(tabUids)]
+  if (uniqueUids.length === 0) return
+  // One command for the selection; partial failures come back as a warning.
   return sendBulkCommands(
-    [...new Set(tabUids)].map((tabUid) => ({
-      action: 'setTabContainer',
-      tabUid,
-      cookieStoreId,
-    })),
-    (failedCount, totalCount) =>
+    [{ action: 'setTabsContainer', tabUids: uniqueUids, cookieStoreId }],
+    () =>
       i18n.t('containerChangeFailed', [
-        formatNumber(failedCount),
-        formatNumber(totalCount),
+        formatNumber(uniqueUids.length),
+        formatNumber(uniqueUids.length),
       ]),
   )
 }

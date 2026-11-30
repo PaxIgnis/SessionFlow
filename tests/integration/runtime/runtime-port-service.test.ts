@@ -43,8 +43,8 @@ describe('runtime port service', () => {
         getSnapshot: () => [],
       })
       const command = {
-        action: 'setTabContainer' as const,
-        tabUid: 'tab-1' as UID,
+        action: 'setTabsContainer' as const,
+        tabUids: ['tab-1' as UID, 'tab-2' as UID],
         cookieStoreId,
       }
       await runtime.sendTreeCommand(command)
