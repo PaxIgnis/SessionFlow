@@ -18,6 +18,7 @@ import { isPrivateWindowAccessAllowed } from '@/services/utils'
 import * as Messages from '@/types/messages'
 import type { SessionTreeCommandResult } from '@/types/runtime-port-service'
 import { State, Tab, TreeItemType, Window } from '@/types/session-tree'
+import { nextTick } from 'vue'
 
 function warningMessage(result: SessionTreeCommandResult | undefined): string {
   return result?.warnings?.map((warning) => warning.message).join(' ') ?? ''
@@ -421,11 +422,8 @@ export async function treeItemDoubleClick(item: Tab | Window): Promise<void> {
   )
 }
 
-export function toggleCollapseTab(tabUid: UID) {
-  void sendTreeCommand({
-    action: 'toggleCollapseTab',
-    tabUid: tabUid,
-  })
+export function toggleCollapseTab(tabUid: UID, eventTime?: number) {
+  sendCollapseToggle({ action: 'toggleCollapseTab', tabUid }, eventTime)
 }
 
 export async function unpinTabs(tabs: Array<Tab>): Promise<void> {
@@ -753,11 +751,42 @@ async function canOpenPrivateItem(itemType: 'tab' | 'window') {
   return false
 }
 
-export function toggleCollapseWindow(windowUid: UID) {
-  void sendTreeCommand({
-    action: 'toggleCollapseWindow',
-    windowUid: windowUid,
-  })
+export function toggleCollapseWindow(windowUid: UID, eventTime?: number) {
+  sendCollapseToggle({ action: 'toggleCollapseWindow', windowUid }, eventTime)
+}
+
+let collapseTogglePending = false
+let collapseToggleSettledAt = Number.NEGATIVE_INFINITY
+
+/**
+ * Sends a collapse toggle unless another one is still being applied.
+ *
+ * Expanding a large window renders for hundreds of milliseconds, and clicks
+ * made meanwhile wait in the event queue. They used to toggle once each after
+ * the render, so the tree kept collapsing and expanding long after the clicks
+ * stopped. A toggle requested while another is pending, or by an input event
+ * that happened before the last toggle finished rendering, is ignored.
+ *
+ * @param message - The toggle command.
+ * @param eventTime - The triggering event's timeStamp, when there is one.
+ */
+function sendCollapseToggle(
+  message: Messages.SessionTreeMessage,
+  eventTime?: number,
+): void {
+  if (collapseTogglePending) return
+  if (eventTime !== undefined && eventTime < collapseToggleSettledAt) return
+  collapseTogglePending = true
+  void sendTreeCommand(message)
+    // The response applies the toggle; wait for Vue to render it.
+    .then(() => nextTick())
+    .catch((error) => {
+      console.error('Failed to toggle collapse:', error)
+    })
+    .finally(() => {
+      collapseTogglePending = false
+      collapseToggleSettledAt = performance.now()
+    })
 }
 
 export function moveWindows(
@@ -914,11 +943,8 @@ export function removeNote(noteUid: UID) {
   } as Messages.RemoveNoteMessage)
 }
 
-export function toggleCollapseNote(noteUid: UID) {
-  void sendTreeCommand({
-    action: 'toggleCollapseNote',
-    noteUid,
-  } as Messages.ToggleCollapseNoteMessage)
+export function toggleCollapseNote(noteUid: UID, eventTime?: number) {
+  sendCollapseToggle({ action: 'toggleCollapseNote', noteUid }, eventTime)
 }
 
 export function updateNoteText(noteUid: UID, text: string) {

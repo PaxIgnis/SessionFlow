@@ -35,19 +35,20 @@ export function useSessionRowStateStores(): SessionRowStateStores {
   const stabilizeIndentGuideStates = createIndentGuideStateStabilizer()
   const stabilizeDescendantSummaries = createDescendantSummaryStabilizer()
 
-  // Guides depend on structure only, so the reactive scan rarely re-runs.
+  // Both scans read raw items and follow the tree revision: tracking every
+  // item through the proxies cost more than the scans, which re-ran on each
+  // collapse or expand of a large window anyway.
   watchEffect(() => {
+    void SessionTree.revision.value
     syncRowStateStore(
       indentGuideStates,
       stabilizeIndentGuideStates(
         buildSessionIndentGuideStates(
-          SessionTree.reactiveItems.value as TreeItem[],
+          toRaw(SessionTree.reactiveItems.value) as TreeItem[],
         ),
       ),
     )
   })
-  // Summaries depend on every tab's state. Tracking that through the proxy
-  // cost more than the scan, so read raw items and follow the tree revision.
   watchEffect(() => {
     void SessionTree.revision.value
     syncRowStateStore(
