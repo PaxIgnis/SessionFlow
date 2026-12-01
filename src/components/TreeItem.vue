@@ -23,6 +23,7 @@ import { formatNumber, i18n } from '@/services/i18n'
 import { Selection } from '@/services/selection'
 import type { TreeItemDescendantSummary } from '@/services/session-tree-rows'
 import { Settings } from '@/services/settings'
+import { treeItemLabels } from '@/services/tree-item-labels'
 import {
   countTreeItemDescendants,
   createTreeItemTally,
@@ -242,13 +243,13 @@ function getDragAndDropType(item: TreeItem): string {
 /*
  * Toggles the collapsed state of a window or tab item.
  */
-function toggleCollapsedItem() {
+function toggleCollapsedItem(event: MouseEvent) {
   if (isWindow(props.item)) {
-    Messages.toggleCollapseWindow(props.item.uid)
+    Messages.toggleCollapseWindow(props.item.uid, event.timeStamp)
   } else if (isTab(props.item)) {
-    Messages.toggleCollapseTab(props.item.uid)
+    Messages.toggleCollapseTab(props.item.uid, event.timeStamp)
   } else if (isNote(props.item)) {
-    Messages.toggleCollapseNote(props.item.uid)
+    Messages.toggleCollapseNote(props.item.uid, event.timeStamp)
   }
 }
 
@@ -536,11 +537,7 @@ const tabHoverDetails = computed(() => {
   return details.length > 0 ? details.join('\n') : undefined
 })
 
-const WINDOW_STATE_LABELS: Partial<Record<State, string>> = {
-  [State.OPEN]: i18n.t('openState'),
-  [State.SAVED]: i18n.t('saved'),
-  [State.DISCARDED]: i18n.t('unloaded'),
-}
+const labels = treeItemLabels()
 
 /*
  * A window row shows a bar and a number; the bar is a proportion and the number
@@ -557,7 +554,7 @@ const windowHoverDetails = computed(() => {
   const name = props.item.title?.trim()
   const lines = [name ? `${kind}: ${name}` : kind]
 
-  const state = WINDOW_STATE_LABELS[props.item.state]
+  const state = labels.windowStates[props.item.state]
   if (state) lines.push(i18n.t('stateDetail', [state]))
 
   return [...lines, ...formatTallyLines(tally)].join('\n')
@@ -704,8 +701,8 @@ function isFocusedTab(item: TreeItem): boolean {
         "
         class="tree-item-hover-menu-button"
         type="button"
-        :aria-label="i18n.t('save')"
-        :title="i18n.t('save')"
+        :aria-label="labels.save"
+        :title="labels.save"
         @click.stop="saveItemAction()"
       >
         <svg
@@ -719,8 +716,8 @@ function isFocusedTab(item: TreeItem): boolean {
       <button
         class="tree-item-hover-menu-button"
         type="button"
-        :aria-label="i18n.t('delete')"
-        :title="i18n.t('delete')"
+        :aria-label="labels.delete"
+        :title="labels.delete"
         @click.stop="deleteItemAction()"
       >
         <svg
@@ -772,7 +769,7 @@ function isFocusedTab(item: TreeItem): boolean {
               item.collapsed && !isWindow(item),
             'tree-item-action-button-hiding-focus': hidesFocusedTab,
           }"
-          @click.stop="toggleCollapsedItem()"
+          @click.stop="toggleCollapsedItem($event)"
           @dblclick.stop
         >
           <span

@@ -221,6 +221,7 @@ function selectedTabsForShortcut(
 async function runShortcut(
   key: TreeShortcutKey,
   item?: TreeItem,
+  eventTime?: number,
 ): Promise<void> {
   if (key === 'shortcutAddNote' || key === 'shortcutAddSeparator') {
     const create =
@@ -244,11 +245,11 @@ async function runShortcut(
       await Messages.treeItemDoubleClick(item)
   } else if (key === 'shortcutCollapse') {
     if (item.type === TreeItemType.WINDOW)
-      Messages.toggleCollapseWindow(item.uid)
+      Messages.toggleCollapseWindow(item.uid, eventTime)
     else if (item.isParent && item.type === TreeItemType.TAB)
-      Messages.toggleCollapseTab(item.uid)
+      Messages.toggleCollapseTab(item.uid, eventTime)
     else if (item.isParent && item.type === TreeItemType.NOTE)
-      Messages.toggleCollapseNote(item.uid)
+      Messages.toggleCollapseNote(item.uid, eventTime)
   } else if (key === 'shortcutEdit') {
     if (item.type === TreeItemType.WINDOW) openEditWindowTitleModal(item)
     else if (item.type === TreeItemType.TAB)
@@ -420,7 +421,7 @@ export async function handleTreeKeydown(
     return
   event.preventDefault()
   if (event.repeat) return
-  await runShortcut(shortcut, item)
+  await runShortcut(shortcut, item, event.timeStamp)
 }
 
 export function setupTreeKeyboard(
@@ -455,6 +456,9 @@ export function setupTreeKeyboard(
             document.activeElement !== document.body)
         )
           return
+        // The focused row survived the update: leave it alone. Scrolling it
+        // into view forces a layout of every row, on every tree update.
+        if (focused?.isConnected && document.activeElement === focused) return
         const row = document.querySelector<HTMLElement>(
           `[drag-and-drop-id="${CSS.escape(nextUid)}"]`,
         )

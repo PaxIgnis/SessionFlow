@@ -303,7 +303,7 @@ describe('tree item presentation', () => {
   })
 
   it('labels the hover menu destructive action exactly as the context menu does', async () => {
-    const [itemSource, contextMenuSource] = await Promise.all([
+    const [itemSource, contextMenuSource, labelSource] = await Promise.all([
       readTreeItemSource(),
       fs.readFile(
         new URL(
@@ -312,13 +312,18 @@ describe('tree item presentation', () => {
         ),
         'utf8',
       ),
+      fs.readFile(
+        new URL('../../../src/services/tree-item-labels.ts', import.meta.url),
+        'utf8',
+      ),
     ])
 
     // Same outcome, so the same word: a hover button reading "Close" beside a
     // menu entry reading "Delete" implies two different actions.
     expect(contextMenuSource).toContain("label: i18n.t('delete')")
-    expect(itemSource).toContain(':aria-label="i18n.t(\'delete\')"')
-    expect(itemSource).toContain(':title="i18n.t(\'delete\')"')
+    expect(labelSource).toContain("delete: i18n.t('delete')")
+    expect(itemSource).toContain(':aria-label="labels.delete"')
+    expect(itemSource).toContain(':title="labels.delete"')
     expect(itemSource).not.toContain('aria-label="Close"')
   })
 

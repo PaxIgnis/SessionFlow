@@ -1,11 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
 import { DEFAULT_SETTINGS } from '@/defaults/settings'
-import { SessionTree } from '@/services/foreground-tree'
-import { Selection } from '@/services/selection'
-import { Settings } from '@/services/settings'
-import { closeModal, ModalState } from '@/services/modal-state'
 import * as Messages from '@/services/foreground-messages'
+import { SessionTree } from '@/services/foreground-tree'
+import { closeModal, ModalState } from '@/services/modal-state'
+import { Selection } from '@/services/selection'
+import { getLogicalTreeOrder } from '@/services/selection-actions'
+import { Settings } from '@/services/settings'
 import {
   handleTreeKeydown,
   keyboardMoveTarget,
@@ -13,9 +12,11 @@ import {
   selectKeyboardItem,
   setupTreeKeyboard,
 } from '@/services/tree-keyboard'
-import { installFakeBrowser, flushMicrotasks } from '../../helpers/fake-browser'
-import { getLogicalTreeOrder } from '@/services/selection-actions'
 import { SelectionType, State, type TreeItem } from '@/types/session-tree'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
+import { flushMicrotasks, installFakeBrowser } from '../../helpers/fake-browser'
+import { expectForegroundIndexes } from '../../helpers/foreground-invariants'
 import {
   makeForegroundNote,
   makeForegroundSeparator,
@@ -23,7 +24,6 @@ import {
   makeForegroundWindow,
   resetForegroundTree,
 } from '../../helpers/foreground-tree-fixtures'
-import { expectForegroundIndexes } from '../../helpers/foreground-invariants'
 
 function key(
   key: string,
@@ -230,7 +230,7 @@ describe('tree keyboard interaction', () => {
     await handleTreeKeydown(key('a'), items)
     await handleTreeKeydown(key('k', { ctrlKey: true }), items)
     expect(activate).toHaveBeenCalledOnce()
-    expect(collapse).toHaveBeenCalledWith(items[1].uid)
+    expect(collapse).toHaveBeenCalledWith(items[1].uid, undefined)
   })
 
   it('never handles typing, dialogs, composition, or already handled events', async () => {
@@ -609,4 +609,65 @@ describe('tree keyboard interaction', () => {
       }
     },
   )
+
+  /*
+   * After every update that changed the visible rows, the focused row was
+   * focused again and scrolled into view, even when it was still there.
+   * Scrolling forces a layout of every row.
+   */
+  it('leaves a focused row alone when an update keeps it', async () => {
+    installFakeBrowser()
+    vi.stubGlobal('window', {
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })
+    const items = fixture()
+    const body = {}
+    const documentMock = { activeElement: body, body, querySelector: vi.fn() }
+    const rows = new Map(
+      items.map((item) => {
+        const row = {
+          isConnected: true,
+          closest: (selector: string) =>
+            selector === '[drag-and-drop-id]' ? row : null,
+          getAttribute: () => item.uid,
+          focus: vi.fn(() => {
+            documentMock.activeElement = row
+          }),
+          scrollIntoView: vi.fn(),
+        }
+        return [item.uid, row] as const
+      }),
+    )
+    documentMock.querySelector.mockImplementation((selector: string) =>
+      rows.get(selector.split('"')[1] as UID),
+    )
+    vi.stubGlobal('document', documentMock)
+    vi.stubGlobal('CSS', { escape: (value: string) => value })
+    const dispose = setupTreeKeyboard(() => getLogicalTreeOrder())
+    try {
+      selectKeyboardItem(items.find((item) => item.uid === 'separator')!)
+      await nextTick()
+      const focusedRow = rows.get('separator' as UID)!
+      expect(documentMock.activeElement).toBe(focusedRow)
+      focusedRow.focus.mockClear()
+      focusedRow.scrollIntoView.mockClear()
+
+      const snapshot = structuredClone(toRaw(SessionTree.reactiveItems.value))
+      if ('children' in snapshot[0])
+        snapshot[0].children = snapshot[0].children.filter(
+          (item) => item.uid !== 'note',
+        )
+      SessionTree.replaceSessionTree(snapshot)
+      await nextTick()
+      await nextTick()
+
+      expect(documentMock.activeElement).toBe(focusedRow)
+      expect(focusedRow.focus).not.toHaveBeenCalled()
+      expect(focusedRow.scrollIntoView).not.toHaveBeenCalled()
+    } finally {
+      dispose()
+      await nextTick()
+    }
+  })
 })

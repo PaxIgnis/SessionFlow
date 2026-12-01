@@ -43,7 +43,7 @@ import {
   State,
   TreeItemType,
 } from '@/types/session-tree'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, toRaw } from 'vue'
 
 let unsubscribeFromTreeUpdates: (() => void) | undefined
 let removeRuntimeListener: (() => void) | undefined
@@ -132,11 +132,15 @@ function buildSessionHoverDetails(): string {
   ].join('\n')
 }
 
+// Visibility only changes through tree updates, which bump the revision, so
+// the scan reads raw items instead of tracking every item through the proxy.
+// Rows still get the reactive items: reactive() returns the existing proxy.
 const visibleTreeItems = computed<SessionTreeItem[]>(() => {
   if (rootCollapsed.value) return []
+  void SessionTree.revision.value
   return collectVisibleTreeItems(
-    SessionTree.reactiveItems.value as SessionTreeItem[],
-  )
+    toRaw(SessionTree.reactiveItems.value) as SessionTreeItem[],
+  ).map((item) => reactive(item)) as SessionTreeItem[]
 })
 
 const { indentGuideStates, descendantSummaries } = useSessionRowStateStores()
