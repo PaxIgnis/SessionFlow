@@ -7,6 +7,7 @@ import {
   slotAfter,
 } from '@/services/automatic-backup-schedule'
 import { Backups } from '@/services/background-backup'
+import { serializeSessionFlowBackup } from '@/services/backup-codec'
 import { i18n } from '@/services/i18n'
 import { Settings } from '@/services/settings'
 import {
@@ -157,10 +158,12 @@ export class AutomaticBackupService {
         includeFavicons: settings.backupIncludeFavicons,
       })
       const folder = sanitizeBackupFolder(settings.automaticBackupFolder)
-      const json = JSON.stringify(backup)
+      const { json, sectionsJson } = serializeSessionFlowBackup(backup)
       // The export time changes every run, so leave it out of the comparison.
+      // Same string as JSON.stringify({ folder, sections }), built without
+      // serializing the sections again.
       const digest = await sha256(
-        JSON.stringify({ folder, sections: backup.sections }),
+        `{"folder":${JSON.stringify(folder)},"sections":${sectionsJson}}`,
       )
       if (reason === 'scheduled' && digest === state.lastDigest) {
         state.lastRunAt = this.now()
