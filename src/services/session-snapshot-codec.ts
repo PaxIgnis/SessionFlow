@@ -106,11 +106,25 @@ export function createSessionSnapshotExport(
   metadata: SessionSnapshotMetadata,
   payload: SessionSnapshotPayload,
 ): SessionSnapshotExport {
+  return exportValidatedSessionSnapshot(
+    metadata,
+    validateSessionSnapshotPayload(payload),
+  )
+}
+
+/**
+ * Wraps a payload that validateSessionSnapshotPayload already returned, such
+ * as one read from the snapshot repository.
+ */
+export function exportValidatedSessionSnapshot(
+  metadata: SessionSnapshotMetadata,
+  validatedPayload: SessionSnapshotPayload,
+): SessionSnapshotExport {
   return {
     format: 'session-flow-snapshot',
     schemaVersion: SESSION_SNAPSHOT_SCHEMA_VERSION,
     metadata: structuredClone(metadata),
-    payload: validateSessionSnapshotPayload(payload),
+    payload: validatedPayload,
   }
 }
 
@@ -232,24 +246,12 @@ function validateTopLevelItem(value: unknown): SnapshotTopLevelItem {
       !isSnapshotState(record.state)
     )
       throw new Error(i18n.t('invalidSnapshotWindow'))
-    validateOptionalUid(
-      record,
-      'savedActiveTabUid',
-      i18n.t('invalidSnapshotWindow'),
-    )
-    validateOptionalUid(record, 'parentUid', i18n.t('invalidSnapshotWindow'))
-    validateOptionalString(record, 'title', i18n.t('invalidSnapshotWindow'))
-    validateOptionalBoolean(
-      record,
-      'collapsed',
-      i18n.t('invalidSnapshotWindow'),
-    )
-    validateOptionalBoolean(record, 'isParent', i18n.t('invalidSnapshotWindow'))
-    validateOptionalFiniteNumber(
-      record,
-      'savedTime',
-      i18n.t('invalidSnapshotWindow'),
-    )
+    validateOptionalUid(record, 'savedActiveTabUid', 'invalidSnapshotWindow')
+    validateOptionalUid(record, 'parentUid', 'invalidSnapshotWindow')
+    validateOptionalString(record, 'title', 'invalidSnapshotWindow')
+    validateOptionalBoolean(record, 'collapsed', 'invalidSnapshotWindow')
+    validateOptionalBoolean(record, 'isParent', 'invalidSnapshotWindow')
+    validateOptionalFiniteNumber(record, 'savedTime', 'invalidSnapshotWindow')
     validateWindowPosition(record.windowPosition)
     return {
       ...structuredClone(record),
@@ -259,25 +261,21 @@ function validateTopLevelItem(value: unknown): SnapshotTopLevelItem {
   if (record.type === TreeItemType.NOTE) {
     if (typeof record.text !== 'string')
       throw new Error(i18n.t('invalidSnapshotNote'))
-    validateOptionalUid(record, 'windowUid', i18n.t('invalidSnapshotNote'))
-    validateOptionalUid(record, 'parentUid', i18n.t('invalidSnapshotNote'))
-    validateOptionalBoolean(record, 'collapsed', i18n.t('invalidSnapshotNote'))
-    validateOptionalBoolean(record, 'isParent', i18n.t('invalidSnapshotNote'))
+    validateOptionalUid(record, 'windowUid', 'invalidSnapshotNote')
+    validateOptionalUid(record, 'parentUid', 'invalidSnapshotNote')
+    validateOptionalBoolean(record, 'collapsed', 'invalidSnapshotNote')
+    validateOptionalBoolean(record, 'isParent', 'invalidSnapshotNote')
     return structuredClone(record) as unknown as SnapshotNote
   }
   if (record.type === TreeItemType.SEPARATOR) {
-    validateOptionalUid(record, 'windowUid', i18n.t('invalidSnapshotSeparator'))
-    validateOptionalUid(record, 'parentUid', i18n.t('invalidSnapshotSeparator'))
+    validateOptionalUid(record, 'windowUid', 'invalidSnapshotSeparator')
+    validateOptionalUid(record, 'parentUid', 'invalidSnapshotSeparator')
     validateOptionalFalseBoolean(
       record,
       'collapsed',
-      i18n.t('invalidSnapshotSeparator'),
+      'invalidSnapshotSeparator',
     )
-    validateOptionalFalseBoolean(
-      record,
-      'isParent',
-      i18n.t('invalidSnapshotSeparator'),
-    )
+    validateOptionalFalseBoolean(record, 'isParent', 'invalidSnapshotSeparator')
     return structuredClone(record) as unknown as SnapshotSeparator
   }
   throw new Error(i18n.t('invalidTopLevelSnapshotItemType'))
@@ -326,15 +324,11 @@ function validateWindowChild(value: unknown): SnapshotWindowChild {
     ) {
       throw new Error(i18n.t('invalidSnapshotTab'))
     }
-    validateOptionalFiniteNumber(
-      record,
-      'savedTime',
-      i18n.t('invalidSnapshotTab'),
-    )
-    validateOptionalBoolean(record, 'collapsed', i18n.t('invalidSnapshotTab'))
-    validateOptionalBoolean(record, 'isParent', i18n.t('invalidSnapshotTab'))
-    validateOptionalUid(record, 'parentUid', i18n.t('invalidSnapshotTab'))
-    validateOptionalString(record, 'customLabel', i18n.t('invalidSnapshotTab'))
+    validateOptionalFiniteNumber(record, 'savedTime', 'invalidSnapshotTab')
+    validateOptionalBoolean(record, 'collapsed', 'invalidSnapshotTab')
+    validateOptionalBoolean(record, 'isParent', 'invalidSnapshotTab')
+    validateOptionalUid(record, 'parentUid', 'invalidSnapshotTab')
+    validateOptionalString(record, 'customLabel', 'invalidSnapshotTab')
     validateTabGroup(record.tabGroup)
     validateContainer(record.container)
     return structuredClone(record) as unknown as SnapshotTab
@@ -345,24 +339,20 @@ function validateWindowChild(value: unknown): SnapshotWindowChild {
       throw new Error(i18n.t('invalidSnapshotNote'))
     if (typeof record.windowUid !== 'string' || record.windowUid.length === 0)
       throw new Error(i18n.t('invalidSnapshotNote'))
-    validateOptionalUid(record, 'parentUid', i18n.t('invalidSnapshotNote'))
-    validateOptionalBoolean(record, 'collapsed', i18n.t('invalidSnapshotNote'))
-    validateOptionalBoolean(record, 'isParent', i18n.t('invalidSnapshotNote'))
+    validateOptionalUid(record, 'parentUid', 'invalidSnapshotNote')
+    validateOptionalBoolean(record, 'collapsed', 'invalidSnapshotNote')
+    validateOptionalBoolean(record, 'isParent', 'invalidSnapshotNote')
     return structuredClone(record) as unknown as SnapshotNote
   }
   if (record.type === TreeItemType.SEPARATOR) {
     if (typeof record.windowUid !== 'string' || record.windowUid.length === 0)
       throw new Error(i18n.t('invalidSnapshotSeparator'))
-    validateOptionalUid(record, 'parentUid', i18n.t('invalidSnapshotSeparator'))
-    validateOptionalFalseBoolean(
-      record,
-      'isParent',
-      i18n.t('invalidSnapshotSeparator'),
-    )
+    validateOptionalUid(record, 'parentUid', 'invalidSnapshotSeparator')
+    validateOptionalFalseBoolean(record, 'isParent', 'invalidSnapshotSeparator')
     validateOptionalFalseBoolean(
       record,
       'collapsed',
-      i18n.t('invalidSnapshotSeparator'),
+      'invalidSnapshotSeparator',
     )
     return structuredClone(record) as unknown as SnapshotSeparator
   }
@@ -552,7 +542,7 @@ function validateTabGroup(value: unknown): void {
   ) {
     throw new Error(i18n.t('invalidSnapshotTabGroup'))
   }
-  validateOptionalString(value, 'title', i18n.t('invalidSnapshotTabGroup'))
+  validateOptionalString(value, 'title', 'invalidSnapshotTabGroup')
   if ('id' in value) throw new Error(i18n.t('invalidSnapshotTabGroup'))
 }
 
@@ -568,7 +558,7 @@ function validateContainer(value: unknown): void {
   ) {
     throw new Error(i18n.t('invalidSnapshotContainer'))
   }
-  validateOptionalString(value, 'iconUrl', i18n.t('invalidSnapshotContainer'))
+  validateOptionalString(value, 'iconUrl', 'invalidSnapshotContainer')
 }
 
 function validateWindowPosition(value: unknown): void {
@@ -584,50 +574,64 @@ function validateWindowPosition(value: unknown): void {
   }
 }
 
+/*
+ * Validators take the message key and translate it only when they throw.
+ * Translating up front cost a browser.i18n call per field of every item, and
+ * validating the stored snapshots during an automatic backup was too costly on
+ * messages that were never shown.
+ */
+type ValidationMessage =
+  | 'invalidSnapshotContainer'
+  | 'invalidSnapshotNote'
+  | 'invalidSnapshotSeparator'
+  | 'invalidSnapshotTab'
+  | 'invalidSnapshotTabGroup'
+  | 'invalidSnapshotWindow'
+
 function validateOptionalUid(
   record: Record<string, unknown>,
   field: string,
-  errorMessage: string,
+  errorMessage: ValidationMessage,
 ): void {
   const value = record[field]
   if (value !== undefined && (typeof value !== 'string' || value.length === 0))
-    throw new Error(errorMessage)
+    throw new Error(i18n.t(errorMessage))
 }
 
 function validateOptionalString(
   record: Record<string, unknown>,
   field: string,
-  errorMessage: string,
+  errorMessage: ValidationMessage,
 ): void {
   if (record[field] !== undefined && typeof record[field] !== 'string')
-    throw new Error(errorMessage)
+    throw new Error(i18n.t(errorMessage))
 }
 
 function validateOptionalBoolean(
   record: Record<string, unknown>,
   field: string,
-  errorMessage: string,
+  errorMessage: ValidationMessage,
 ): void {
   if (record[field] !== undefined && typeof record[field] !== 'boolean')
-    throw new Error(errorMessage)
+    throw new Error(i18n.t(errorMessage))
 }
 
 function validateOptionalFalseBoolean(
   record: Record<string, unknown>,
   field: string,
-  errorMessage: string,
+  errorMessage: ValidationMessage,
 ): void {
   if (record[field] !== undefined && record[field] !== false)
-    throw new Error(errorMessage)
+    throw new Error(i18n.t(errorMessage))
 }
 
 function validateOptionalFiniteNumber(
   record: Record<string, unknown>,
   field: string,
-  errorMessage: string,
+  errorMessage: ValidationMessage,
 ): void {
   if (record[field] !== undefined && !isFiniteNumber(record[field]))
-    throw new Error(errorMessage)
+    throw new Error(i18n.t(errorMessage))
 }
 
 function isSnapshotState(value: unknown): value is State {

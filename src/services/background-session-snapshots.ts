@@ -2,7 +2,7 @@ import { i18n } from '@/services/i18n'
 import { Tree } from '@/services/background-tree'
 import {
   captureSessionSnapshot,
-  createSessionSnapshotExport,
+  exportValidatedSessionSnapshot,
   describeSessionSnapshot,
 } from '@/services/session-snapshot-codec'
 import {
@@ -260,8 +260,9 @@ export class SessionSnapshotService {
   }
 
   async exportSnapshot(id: string): Promise<SessionSnapshotExport> {
+    // The repository validates every payload it reads.
     const record = await this.repository.get(id)
-    return createSessionSnapshotExport(record.metadata, record.payload)
+    return exportValidatedSessionSnapshot(record.metadata, record.payload)
   }
 
   importSnapshot(json: string): Promise<SessionSnapshotImportResult> {
@@ -334,7 +335,7 @@ export class SessionSnapshotService {
         try {
           const record = await this.repository.get(item.id)
           exported.push(
-            createSessionSnapshotExport(record.metadata, record.payload),
+            exportValidatedSessionSnapshot(record.metadata, record.payload),
           )
         } catch (error) {
           console.error(`Skipping unreadable snapshot ${item.id}:`, error)

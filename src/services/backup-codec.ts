@@ -48,6 +48,24 @@ export function createSessionFlowBackup(options: {
 }
 
 /**
+ * Serializes a backup and, separately, its sections. The sections are the
+ * large part, and callers that also need them on their own (the automatic
+ * backup's change digest) would otherwise serialize them a second time.
+ * `json` equals JSON.stringify(backup): sections is the envelope's last key.
+ */
+export function serializeSessionFlowBackup(backup: SessionFlowBackup): {
+  json: string
+  sectionsJson: string
+} {
+  const sectionsJson = JSON.stringify(backup.sections)
+  const envelope = JSON.stringify({ ...backup, sections: undefined })
+  return {
+    json: `${envelope.slice(0, -1)},"sections":${sectionsJson}}`,
+    sectionsJson,
+  }
+}
+
+/**
  * Reads a backup file. The envelope must be valid; each section is checked on
  * its own, so one damaged section does not stop the others from restoring.
  */
