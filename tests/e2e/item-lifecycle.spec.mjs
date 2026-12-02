@@ -1,4 +1,5 @@
 import { browser, expect } from '@wdio/globals'
+import http from 'node:http'
 import {
   reloadExtensionBackgroundPage,
   writeStoredSessionTree,
@@ -225,6 +226,84 @@ describe('Firefox item lifecycle workflows', () => {
         )
       )
     }, 'Expected selected saved tabs to reopen once in stable tree order.')
+  })
+
+  it('opens a selection of saved tabs unloaded after the first when opening lazily', async () => {
+    // data: and extension pages always open loaded, so use real http pages.
+    const server = http.createServer((request, response) => {
+      const title = new URL(request.url, 'http://127.0.0.1').searchParams.get(
+        'title',
+      )
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      response.end(`<!doctype html><title>${title}</title><h1>${title}</h1>`)
+    })
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const origin = `http://127.0.0.1:${server.address().port}`
+      const titles = ['Lazy open first', 'Lazy open second', 'Lazy open third']
+      await openLifecycleSession()
+      await sessionTree.updateSettings({ openWindowWithTabsDiscarded: true })
+      // The settingsUpdated broadcast doesn't reach the page that sent it.
+      await browser.refresh()
+      sessionTree = new SessionTreePage()
+      await sessionTree.expectLoaded()
+      const original = await onlyTrackedTab(SESSION_FIXTURE_TITLES.initial)
+      await sessionTree.sendTreeCommand({
+        action: 'saveWindow',
+        windowId: original.window.id,
+        windowUid: original.window.uid,
+      })
+      const savedWindow = savedWindowsInTree(
+        await sessionTree.backgroundTreeSnapshot(),
+      ).find((item) => item.uid === original.window.uid)
+      await sessionTree.sendTreeCommand({
+        action: 'importExternalUrls',
+        items: titles.map((title) => ({
+          url: `${origin}/?title=${encodeURIComponent(title)}`,
+          title,
+        })),
+        targetIndex: savedWindow.children.length,
+        targetWindowUid: savedWindow.uid,
+      })
+
+      await sessionTree.selectTreeItemRange(titles[0], titles[2])
+      await sessionTree.captureContextMenuItems()
+      await sessionTree.openTabContextMenu(titles[0])
+      await sessionTree.clickCapturedContextMenuItem('Open')
+
+      // Like opening the saved window: the first tab loads, the rest wait.
+      let opened
+      await sessionTree.waitForBackgroundTree((tree) => {
+        const windowItem = openWindowsInTree(tree).find(
+          (item) => item.uid === savedWindow.uid,
+        )
+        opened = titles.map((title) =>
+          tabsInWindow(windowItem ?? { children: [] }).find(
+            (tab) => tab.title === title,
+          ),
+        )
+        // The state changes just before Firefox creates the tab; wait for its id.
+        return opened.every(
+          (tab) => tab && tab.state !== TreeItemState.Saved && tab.id > 0,
+        )
+      }, 'Expected the selected saved tabs to open.')
+      expect(opened.map((tab) => tab.state)).toEqual([
+        TreeItemState.Open,
+        TreeItemState.Discarded,
+        TreeItemState.Discarded,
+      ])
+      const discardedInFirefox = await browser.executeAsync(
+        (ids, done) => {
+          Promise.all(ids.map((id) => window.browser.tabs.get(id))).then(
+            (tabs) => done(tabs.map((tab) => tab.discarded)),
+          )
+        },
+        opened.map((tab) => tab.id),
+      )
+      expect(discardedInFirefox).toEqual([false, true, true])
+    } finally {
+      await new Promise((resolve) => server.close(resolve))
+    }
   })
 
   it('restores a saved group whose members are separated by a note', async () => {

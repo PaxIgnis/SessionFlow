@@ -48,6 +48,8 @@ export type ContainerRecoveryTabTarget = {
   url: string
   containerStoreId?: string
   active?: boolean
+  /** Open unloaded; see openTabs. */
+  discarded?: boolean
 }
 
 export type ContainerRecoveryTarget =
