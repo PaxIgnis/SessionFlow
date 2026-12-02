@@ -854,6 +854,8 @@ describe('foreground message helpers', () => {
       containerRecovery: 'without-container',
       containerRecoveryStoreIds: ['firefox-container-personal'],
       active: false,
+      // "Open saved windows lazily" is on by default.
+      discarded: true,
     })
   })
 
@@ -1219,6 +1221,8 @@ describe('foreground message helpers', () => {
       windowUid: 'window-2',
       url: savedSecond.url,
       active: false,
+      // "Open saved windows lazily" is on by default.
+      discarded: true,
     })
   })
 

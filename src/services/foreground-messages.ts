@@ -177,6 +177,7 @@ async function sendOpenTabTarget(
     windowUid: target.windowUid,
     url: target.url,
     active: target.active,
+    ...(target.discarded ? { discarded: true } : {}),
     ...(recovery
       ? {
           containerRecovery: recovery.strategy,
@@ -229,19 +230,27 @@ export async function openTabs(tabs: Array<Tab>): Promise<void> {
     showPrivateWindowAccessRequired('tab')
     if (eligibleTabs.length === 0) return
   }
-  const targets = eligibleTabs.map((tab, index) => ({
+  // Like opening a saved window: the first tab loads, and with "open saved
+  // windows lazily" on the rest open unloaded until they are clicked.
+  const discardRest = Settings.values.openWindowWithTabsDiscarded
+  const targets: TabRecoveryTarget[] = eligibleTabs.map((tab, index) => ({
     ...tabRecoveryTarget(tab),
     active: Settings.values.focusTabOnOpen && index === 0,
+    ...(discardRest && index > 0 ? { discarded: true } : {}),
   }))
+  const openTabMessage = (
+    target: TabRecoveryTarget,
+  ): Messages.SessionTreeMessage => ({
+    action: 'openTab',
+    tabUid: target.tabUid,
+    windowUid: target.windowUid,
+    url: target.url,
+    active: target.active,
+    ...(target.discarded ? { discarded: true } : {}),
+  })
   if (!eligibleTabs.some((tab) => tab.container)) {
     await sendBulkCommands(
-      targets.map((target) => ({
-        action: 'openTab',
-        tabUid: target.tabUid,
-        windowUid: target.windowUid,
-        url: target.url,
-        active: target.active,
-      })),
+      targets.map(openTabMessage),
       (failedCount, totalCount) =>
         i18n.t('failedOpenTabs', [
           formatNumber(failedCount),
@@ -256,13 +265,7 @@ export async function openTabs(tabs: Array<Tab>): Promise<void> {
     return
   }
   await sendBulkCommands(
-    targets.map((target) => ({
-      action: 'openTab',
-      tabUid: target.tabUid,
-      windowUid: target.windowUid,
-      url: target.url,
-      active: target.active,
-    })),
+    targets.map(openTabMessage),
     (failedCount, totalCount) =>
       i18n.t('failedOpenTabs', [
         formatNumber(failedCount),
