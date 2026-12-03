@@ -1457,7 +1457,8 @@ describe('drag-and-drop onDrop command path', () => {
     expect(moveWindows).not.toHaveBeenCalled()
   })
 
-  it('allows the A-F descendant drop when the target descendant is included in the drag payload', () => {
+  // A descendant in the drag moves with it, so the move would change nothing.
+  it('rejects the A-F descendant drop when the target descendant is part of the drag', () => {
     Settings.values.includeChildrenOfSelectedItems = 'always'
     const tabA = makeForegroundTab('tab-a' as UID, { indentLevel: 1 })
     const tabB = makeForegroundTab('tab-b' as UID, {
@@ -1500,14 +1501,7 @@ describe('drag-and-drop onDrop command path', () => {
     DragAndDrop.onDrop(event)
 
     expect(moveTabs).not.toHaveBeenCalled()
-    expect(moveTreeItems).toHaveBeenCalledWith(
-      [tabC.uid, tabD.uid],
-      4,
-      tabC.uid,
-      window.uid,
-      false,
-      true,
-    )
+    expect(moveTreeItems).not.toHaveBeenCalled()
     expect(moveWindows).not.toHaveBeenCalled()
   })
 

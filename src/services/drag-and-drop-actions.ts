@@ -1257,13 +1257,10 @@ function resolveDropTarget(
     return
   }
 
-  // Cannot drop onto the dragged root itself. An included descendant target is
-  // allowed because it represents a descendant drop, not a self drop.
-  if (
-    DragAndDrop.dragInfo?.items.find((item) => item.uid === id) &&
-    !isIncludedDescendantTarget(draggedItems, id as UID) &&
-    !copyRequested
-  ) {
+  // Cannot drop onto an item that is part of the drag, root or nested: it
+  // moves with the drag, so the move would change nothing. Descendant drops
+  // target descendants left out of the drag. A copy may land on itself.
+  if (draggedItems.some((item) => item.uid === id) && !copyRequested) {
     return
   }
 
@@ -1681,23 +1678,6 @@ function draggedNoteDescendantUids(items: TreeItem[]): Set<UID> {
   return memoForItems(items, 'noteDescendants', () =>
     collectDescendantUids(draggedNotes(items), false),
   )
-}
-
-/**
- * Checks whether a destination is a descendant included in the drag payload.
- * An item is never its own descendant, so this matches
- * includedDraggedDescendantsContainDestination; it is kept as a separate name
- * for the self-drop check that reads it.
- *
- * @param {TreeItem[]} items - Dragged items to inspect.
- * @param {UID} destinationId - UID of the current drop destination.
- * @returns {boolean} Whether the destination is included as a descendant target.
- */
-function isIncludedDescendantTarget(
-  items: TreeItem[],
-  destinationId: UID,
-): boolean {
-  return includedDraggedDescendantsContainDestination(items, destinationId)
 }
 
 /**
