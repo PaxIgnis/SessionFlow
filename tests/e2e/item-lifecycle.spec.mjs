@@ -437,6 +437,96 @@ describe('Firefox item lifecycle workflows', () => {
     )
   })
 
+  it('opens saved Chromium new-tab pages as Firefox new tabs', async () => {
+    await openLifecycleSession()
+    const original = await onlyTrackedTab(SESSION_FIXTURE_TITLES.initial)
+    await sessionTree.sendTreeCommand({
+      action: 'saveWindow',
+      windowId: original.window.id,
+      windowUid: original.window.uid,
+    })
+    const savedWindow = savedWindowsInTree(
+      await sessionTree.backgroundTreeSnapshot(),
+    )[0]
+    // Drag-and-drop import accepts chrome: but not edge:, brave: and the like;
+    // those are covered by the chromium-new-tab-urls regression test.
+    const urls = ['chrome://newtab/', 'chrome://new-tab-page/']
+    await sessionTree.sendTreeCommand({
+      action: 'importExternalUrls',
+      items: urls.map((url) => ({ url, title: 'New Tab' })),
+      targetIndex: savedWindow.children.length,
+      targetWindowUid: savedWindow.uid,
+    })
+    const imported = tabsInWindow(
+      savedWindowsInTree(await sessionTree.backgroundTreeSnapshot())[0],
+    ).filter((tab) => urls.includes(tab.url))
+    expect(imported.map((tab) => tab.url)).toEqual(urls)
+
+    for (const tab of imported) {
+      await sessionTree.sendTreeCommand({
+        action: 'openTab',
+        tabUid: tab.uid,
+        windowUid: savedWindow.uid,
+      })
+    }
+    let openedIds
+    await sessionTree.waitForBackgroundTree((tree) => {
+      const tabs = tree
+        .flatMap((item) => item.children ?? [])
+        .filter((item) => imported.some((tab) => tab.uid === item.uid))
+      openedIds = tabs.map((tab) => tab.id)
+      return (
+        tabs.length === imported.length &&
+        tabs.every((tab) => tab.state !== TreeItemState.Saved && tab.id > 0)
+      )
+    }, 'Expected both new-tab pages to open.')
+    // Each Firefox tab appears once: a blank first tab used to leave Firefox's
+    // own new tab in the tree as a second item with the same id.
+    const liveIds = (await sessionTree.backgroundTreeSnapshot())
+      .flatMap((item) => item.children ?? [])
+      .filter((item) => item.state !== TreeItemState.Saved && item.id > 0)
+      .map((item) => item.id)
+    expect(new Set(liveIds).size).toBe(liveIds.length)
+    // Not the "cannot open this page" redirect, and not a failed open.
+    const firefoxUrls = await browser.executeAsync((ids, done) => {
+      Promise.all(ids.map((id) => window.browser.tabs.get(id))).then((tabs) =>
+        done(tabs.map((tab) => tab.url)),
+      )
+    }, openedIds)
+    for (const url of firefoxUrls) {
+      expect(['about:blank', 'about:newtab', 'about:home']).toContain(url)
+    }
+    // Leave the window as the test found it, with just the seeded tab, for
+    // afterEach to clean up: closing its last tab would quit Firefox.
+    await sessionTree.sendTreeCommand({
+      action: 'openTab',
+      tabUid: original.tab.uid,
+      windowUid: savedWindow.uid,
+    })
+    await sessionTree.waitForBackgroundTree(
+      (tree) =>
+        tree
+          .flatMap((item) => item.children ?? [])
+          .some(
+            (item) =>
+              item.uid === original.tab.uid &&
+              item.state !== TreeItemState.Saved &&
+              item.id > 0,
+          ),
+      'Expected the seeded tab to reopen.',
+    )
+    await browser.executeAsync((ids, done) => {
+      window.browser.tabs.remove(ids).then(() => done())
+    }, openedIds)
+    await sessionTree.waitForBackgroundTree(
+      (tree) =>
+        !tree
+          .flatMap((item) => item.children ?? [])
+          .some((item) => openedIds.includes(item.id)),
+      'Expected the new tabs to close.',
+    )
+  })
+
   it('reopens a saved window after capturing zero or negative coordinates', async () => {
     await openLifecycleSession()
     const original = await onlyTrackedTab(SESSION_FIXTURE_TITLES.initial)

@@ -627,7 +627,9 @@ export async function openTab(
     const properties: browser.windows._CreateCreateData = {}
     properties.incognito = sessionTreeWindow.incognito
     if (cookieStoreId) properties.cookieStoreId = cookieStoreId
-    if (url) properties.url = url
+    // A blank tab still needs a URL: without one, Firefox's own new tab is
+    // not matched to this tab and is added to the tree as a second item.
+    properties.url = url ?? 'about:blank'
     if (
       Settings.values.openWindowsInSameLocation &&
       sessionTreeWindow.windowPosition
