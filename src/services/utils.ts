@@ -64,6 +64,32 @@ export function isPrivilegedUrl(url: string): boolean {
   return isPrivilegedUrl || startsWithAbout
 }
 
+/**
+ * New-tab pages of Chromium browsers, as scheme, host and path. Sessions
+ * imported from those browsers carry them, and Firefox cannot open any of
+ * them; the Firefox equivalent is a new tab.
+ */
+const CHROMIUM_NEW_TAB_PAGES = new Set([
+  'chrome://newtab',
+  'chrome://new-tab-page',
+  'chrome://new-tab-page-third-party',
+  'chrome-search://local-ntp/local-ntp.html',
+  'edge://newtab',
+  'brave://newtab',
+  'vivaldi://newtab',
+  'vivaldi://startpage',
+  'chrome://vivaldi-webui/startpage',
+  'opera://startpage',
+  'opera://newtab',
+  'chrome://startpage',
+])
+
+/** Checks for a Chromium browser's new-tab page, ignoring query and hash. */
+export function isChromiumNewTabUrl(url: string): boolean {
+  const match = /^([a-z-]+:\/\/[^?#]*?)\/?(?:[?#].*)?$/i.exec(url)
+  return match !== null && CHROMIUM_NEW_TAB_PAGES.has(match[1].toLowerCase())
+}
+
 export type RestorableUrl =
   | { kind: 'blank' }
   | { kind: 'url'; url: string; redirected: boolean }
@@ -76,7 +102,8 @@ export function prepareRestorableUrl(
     originalUrl === '' ||
     originalUrl === 'about:blank' ||
     originalUrl === 'about:newtab' ||
-    originalUrl === 'chrome://browser/content/blanktab.html'
+    originalUrl === 'chrome://browser/content/blanktab.html' ||
+    isChromiumNewTabUrl(originalUrl)
   ) {
     return { kind: 'blank' }
   }

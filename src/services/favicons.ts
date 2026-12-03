@@ -1,7 +1,7 @@
 import { FAVICON_CACHE_STORAGE_KEY } from '@/defaults/constants'
 import { DEFAULT_FAVICON_URL } from '@/defaults/favicons'
 import { Settings } from '@/services/settings'
-import { coalesceWhileRunning } from '@/services/utils'
+import { coalesceWhileRunning, isChromiumNewTabUrl } from '@/services/utils'
 import {
   FaviconCacheEntry,
   FaviconCacheEnvelope,
@@ -55,6 +55,8 @@ export const PRIVILEGED_PAGE_ICONS: ReadonlyArray<
 
 /** Resolves the Firefox-supplied icon for a privileged page, if there is one. */
 export function privilegedPageIcon(url: string): string | undefined {
+  // Opens as a Firefox new tab, so show the new-tab icon.
+  if (isChromiumNewTabUrl(url)) return '/icons/firefox/firefox.svg'
   const internalPage = url.startsWith('about:') || url.startsWith('chrome:')
   if (!internalPage) return undefined
   return (
