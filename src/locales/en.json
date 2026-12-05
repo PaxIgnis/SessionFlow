@@ -681,6 +681,8 @@
   "sessionFlowCouldNotOpenTheWindow": "Session Flow could not open the window",
   "sessionFlowCouldNotSaveTheTab": "Session Flow could not save the tab",
   "sessionFlowCouldNotSaveTheWindow": "Session Flow could not save the window",
+  "sessionFlowOnFirefoxAddOns": "Session Flow on Firefox Add-ons",
+  "sessionFlowOnGitHub": "Session Flow on GitHub",
   "sessionFlowSettings": "Session Flow Settings",
   "sessionNamesAndTagsWerePreservedAsNoteBranchesContaining": "Session names and tags were preserved as note branches containing saved windows.",
   "sessionNumber": "Session $1",
