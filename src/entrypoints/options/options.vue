@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { PROJECT_LINKS } from '@/defaults/project-links'
 import { i18n } from '@/services/i18n'
 import '@/styles/variables.css'
 import { findActiveSettingsSection } from '@/services/settings-actions'
@@ -116,6 +117,28 @@ onUnmounted(() => {
           <span class="nav-item-body">{{ section.label }}</span>
         </button>
       </div>
+      <div class="nav-links">
+        <a
+          v-for="link in PROJECT_LINKS"
+          :id="'nav-link-' + link.id"
+          :key="link.id"
+          class="nav-link"
+          :href="link.url"
+          target="_blank"
+          rel="noopener noreferrer"
+          :title="i18n.t(link.labelKey)"
+          :aria-label="i18n.t(link.labelKey)"
+        >
+          <svg
+            class="nav-link-icon"
+            :viewBox="link.iconViewBox"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path :d="link.iconPath" />
+          </svg>
+        </a>
+      </div>
     </nav>
 
     <div
@@ -186,9 +209,11 @@ body {
 }
 
 .nav-panel {
+  display: flex;
+  flex-direction: column;
   height: 100vh;
-  overflow-y: auto;
-  padding: 22px 14px 32px;
+  overflow: hidden;
+  padding: 22px 14px 14px;
   border-right: 1px solid var(--options-hairline);
   background: var(--background-color-secondary);
 }
@@ -217,9 +242,46 @@ body {
 
 .nav-list {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 1px;
+  min-height: 0;
   margin-top: 12px;
+  overflow-y: auto;
+}
+
+.nav-links {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 12px 6px 0;
+  border-top: 1px solid var(--options-hairline);
+}
+
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  color: var(--options-text-faint);
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.nav-link:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--header-text-color);
+}
+
+.nav-link-icon {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
 }
 
 .nav-item {

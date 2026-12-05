@@ -702,6 +702,8 @@
   "sessionFlowCouldNotOpenTheWindow": "Session Flow n’a pas pu ouvrir la fenêtre",
   "sessionFlowCouldNotSaveTheTab": "Session Flow n’a pas pu enregistrer l’onglet",
   "sessionFlowCouldNotSaveTheWindow": "Session Flow n’a pas pu enregistrer la fenêtre",
+  "sessionFlowOnFirefoxAddOns": "Session Flow sur les modules complémentaires Firefox",
+  "sessionFlowOnGitHub": "Session Flow sur GitHub",
   "sessionFlowSettings": "Paramètres de Session Flow",
   "sessionNamesAndTagsWerePreservedAsNoteBranchesContaining": "Les noms et étiquettes des sessions ont été conservés sous forme de branches de notes contenant des fenêtres enregistrées.",
   "sessionNumber": "Session $1",
