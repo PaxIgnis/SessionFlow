@@ -9,14 +9,18 @@ const repositoryRoot = path.resolve(
 )
 
 describe('Firefox container icon asset', () => {
-  it('matches Mozilla usercontext.svg with only the fill color adapted', async () => {
+  it('matches the pinned container icon sprite', async () => {
     const source = await fs.readFile(
       path.resolve(repositoryRoot, 'public/icons/usercontext.svg'),
       'utf8',
     )
 
+    // The sprite is Mozilla's usercontext.svg (MPL-2.0) with only the fill
+    // color adapted, plus the robot icon from Mozilla's separate robot.svg,
+    // wrapped in <g transform="scale(2)"> to fit the sprite's 32px grid.
+    // Update this hash only for deliberate changes to the artwork.
     expect(createHash('sha256').update(source).digest('hex')).toBe(
-      '093b74276380b983aef588fbf7fac1f7339b7f72e6f6c8d08c3965ee0800eb98',
+      '9fab0c7f4cac7236225f899bd5d2be5eaa792924dc7cc08967e2abfc03ae3131',
     )
   })
 })
