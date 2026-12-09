@@ -13,6 +13,7 @@ export const FIREFOX_CONTAINER_ICON_IDS = [
   'gift',
   'hat',
   'pet',
+  'robot',
   'tree',
   'vacation',
   'wallet',

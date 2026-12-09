@@ -18,7 +18,7 @@ const fallbackColors: ContainerColorChoice[] = [
   { color: 'toolbar', colorCode: '#7c7c7d' },
 ]
 const fallbackIcons = FIREFOX_CONTAINER_ICON_IDS.filter(
-  (icon) => !['bullhorn', 'folder', 'hat', 'wallet'].includes(icon),
+  (icon) => !['bullhorn', 'folder', 'hat', 'robot', 'wallet'].includes(icon),
 )
 
 type SupportedChoiceApi = typeof browser.contextualIdentities & {
