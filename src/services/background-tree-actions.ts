@@ -1115,6 +1115,7 @@ export async function moveTreeItems(
   targetWindowUid?: UID,
   copy: boolean = false,
   includeDescendants: boolean = true,
+  preserveTabGroups: boolean = false,
 ): Promise<void> {
   itemUIDs = distinctExistingItemUids(itemUIDs)
   if (itemUIDs.length === 0) return
@@ -1170,6 +1171,7 @@ export async function moveTreeItems(
         targetIndex,
         preparedMove.parentUid,
         targetWindowUid,
+        preserveTabGroups,
       )
     } else {
       moveNonTabTreeItems(
@@ -1202,7 +1204,12 @@ export async function moveTreeItems(
     targetWindowUid,
     includeDescendants,
   )
-  if (moved && targetWindowUid && movedTabUids.length > 0) {
+  if (
+    moved &&
+    targetWindowUid &&
+    movedTabUids.length > 0 &&
+    !preserveTabGroups
+  ) {
     await Tree.applyDropTabGroup(movedTabUids, targetWindowUid, targetTabGroup)
   }
 }
@@ -1799,6 +1806,7 @@ async function moveTreeItemsIncludingTabs(
   targetIndex: number,
   parentUid: UID | undefined,
   targetWindowUid: UID | undefined,
+  preserveTabGroups: boolean = false,
 ): Promise<void> {
   if (requestedItems.length === 0) return
   if (!targetWindowUid) {
@@ -1957,12 +1965,14 @@ async function moveTreeItemsIncludingTabs(
         [movedTabUids[index], originalTabGroupsByUid.get(tab.uid)] as const,
     ),
   )
-  await Tree.applyDropTabGroup(
-    movedTabUids,
-    targetWindowUid,
-    targetTabGroup,
-    movedTabSourceGroups,
-  )
+  if (!preserveTabGroups) {
+    await Tree.applyDropTabGroup(
+      movedTabUids,
+      targetWindowUid,
+      targetTabGroup,
+      movedTabSourceGroups,
+    )
+  }
 
   for (const windowUid of updatedWindows) {
     const window = Tree.windowsByUid.get(windowUid)
@@ -2293,6 +2303,7 @@ async function increaseIndentOfItems(itemUIDs: UID[]): Promise<void> {
       targetWindowUid,
       false,
       includeChildrenWhenIndenting(location.item),
+      true,
     )
   }
 
@@ -2477,6 +2488,7 @@ async function decreaseItemFromParent(
     targetWindowUid,
     false,
     includeDescendants,
+    true,
   )
 }
 
@@ -2504,6 +2516,7 @@ async function decreaseItemFromWindowRoot(
     undefined,
     false,
     includeDescendants,
+    true,
   )
 }
 

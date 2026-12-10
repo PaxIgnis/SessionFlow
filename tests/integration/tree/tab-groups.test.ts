@@ -488,6 +488,118 @@ describe('tab groups', () => {
   })
 
   it.each([
+    { label: 'start', targetIndex: 1, expected: 'group-uid' },
+    { label: 'end', targetIndex: 4, expected: 'group-uid' },
+    { label: 'outside', targetIndex: 5, expected: undefined },
+  ])(
+    'keeps a grouped tab moved to its own group $label only while it borders the group',
+    ({ targetIndex, expected }) => {
+      const before = createTab('before' as UID)
+      const first = createTab('first' as UID, { tabGroup: group() })
+      const moved = createTab('moved' as UID, { tabGroup: group() })
+      const last = createTab('last' as UID, { tabGroup: group() })
+      const after = createTab('after' as UID)
+      const outside = createTab('outside' as UID)
+
+      expect(
+        Tree.getDropTabGroup(
+          [before, first, moved, last, after, outside],
+          targetIndex,
+          new Set([moved.uid]),
+        )?.uid,
+      ).toBe(expected)
+    },
+  )
+
+  it('does not keep a moved tab next to a different group', () => {
+    const other = createTab('other' as UID, {
+      tabGroup: group('other-group', 8),
+    })
+    const moved = createTab('moved' as UID, { tabGroup: group() })
+    const ordinary = createTab('ordinary' as UID)
+
+    expect(
+      Tree.getDropTabGroup([other, ordinary, moved], 1, new Set([moved.uid])),
+    ).toBeUndefined()
+  })
+
+  it('does not keep a group when the moved tabs come from different groups', () => {
+    const grouped = createTab('grouped' as UID, { tabGroup: group() })
+    const movedGrouped = createTab('moved-grouped' as UID, {
+      tabGroup: group(),
+    })
+    const movedOther = createTab('moved-other' as UID, {
+      tabGroup: group('other-group', 8),
+    })
+    const ordinary = createTab('ordinary' as UID)
+
+    expect(
+      Tree.getDropTabGroup(
+        [grouped, ordinary, movedGrouped, movedOther],
+        1,
+        new Set([movedGrouped.uid, movedOther.uid]),
+      ),
+    ).toBeUndefined()
+  })
+
+  it.each([
+    { label: 'down to the last slot', targetIndex: 3, order: 'acbz' },
+    { label: 'up to the first slot', targetIndex: 0, order: 'bacz' },
+  ])(
+    'keeps a saved tab moved $label of its own group',
+    async ({ targetIndex, order }) => {
+      const tabs = ['a', 'b', 'c'].map((uid) =>
+        createTab(uid as UID, { tabGroup: group('group-uid', -1) }),
+      )
+      const ungrouped = createTab('z' as UID)
+      const window = createWindow('window' as UID, [...tabs, ungrouped])
+
+      await Tree.moveTreeItems(
+        ['b' as UID],
+        targetIndex,
+        undefined,
+        window.uid,
+        false,
+        false,
+      )
+
+      expect(window.children.map((item) => item.uid).join('')).toBe(order)
+      expect(Tree.tabsByUid.get('b' as UID)?.tabGroup?.uid).toBe('group-uid')
+    },
+  )
+
+  it('keeps an open tab moved to the edge of its own group without ungrouping it', async () => {
+    const tabs = ['a', 'b', 'c'].map((uid, index) =>
+      createTab(uid as UID, {
+        id: 10 + index,
+        state: State.OPEN,
+        tabGroup: group(),
+      }),
+    )
+    const ungrouped = createTab('z' as UID, { id: 13, state: State.OPEN })
+    const window = createWindow('window' as UID, [...tabs, ungrouped], {
+      state: State.OPEN,
+    })
+    vi.mocked(browser.tabs.move).mockImplementation(async (tabId) => ({
+      id: Array.isArray(tabId) ? tabId[0] : tabId,
+    }))
+    vi.mocked(browser.tabs.group).mockResolvedValue(7)
+    vi.mocked(browser.tabGroups.update).mockResolvedValue(browserGroup(7))
+
+    await Tree.moveTreeItems(
+      ['b' as UID],
+      3,
+      undefined,
+      window.uid,
+      false,
+      false,
+    )
+
+    expect(Tree.tabsByUid.get('b' as UID)?.tabGroup?.uid).toBe('group-uid')
+    expect(browser.tabs.ungroup).not.toHaveBeenCalled()
+  })
+
+  it.each([
     ['note', createNote('boundary-note' as UID)],
     ['separator', createSeparator('boundary-separator' as UID)],
   ])(
