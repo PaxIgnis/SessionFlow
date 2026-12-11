@@ -60,6 +60,7 @@ export const SESSION_SNAPSHOT_IMPORT_SOURCE_FILE_TYPES: Record<
 export interface SessionSnapshotImportWarning {
   code:
     | 'nested-windows'
+    | 'empty-windows'
     | 'groups-as-notes'
     | 'tabs-without-window'
     | 'separator-children'

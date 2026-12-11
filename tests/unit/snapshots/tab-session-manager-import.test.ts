@@ -120,7 +120,7 @@ describe('Tab Session Manager snapshot import', () => {
     expect(restoredWindow.children[0].uid).not.toBe(root.uid)
   })
 
-  it('preserves a single session date, empty sessions and windows, and pending URLs', () => {
+  it('preserves a single session date, empty sessions and pending URLs, and drops empty windows', () => {
     const imported = parse([
       session(
         {
@@ -132,7 +132,7 @@ describe('Tab Session Manager snapshot import', () => {
     ])
     expect(imported.summary.sourceCreatedAt).toBe(1700000000000)
     expect(imported.payload.items[0]).toMatchObject({ text: 'Session 1' })
-    expect(windowsOf([session({})])[0].children).toEqual([])
+    expect(windowsOf([session({})])).toEqual([])
     expect(parse([session({}, { windows: {} })]).summary.counts).toEqual({
       windows: 0,
       tabs: 0,

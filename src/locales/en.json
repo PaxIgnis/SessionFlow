@@ -826,5 +826,6 @@
   "windowId": "Window id $1",
   "windowPositionTrackingDescription": "How often to record window sizes and positions so saved windows can reopen where you left them.",
   "windows": "Windows",
+  "windowsWithoutAnyItemsWereNotImported": "Windows without any items were not imported.",
   "yesterday": "Yesterday"
 }

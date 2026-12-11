@@ -128,16 +128,17 @@ describe('Session Buddy snapshot import', () => {
     )
   })
 
-  it('preserves empty collections and folders', () => {
+  it('preserves empty collections and drops empty folders', () => {
     const imported = parse({
       collections: [{ folders: [] }, { folders: [{ links: [] }] }],
     })
     expect(imported.summary.counts).toEqual({
-      windows: 1,
+      windows: 0,
       tabs: 0,
       notes: 2,
       separators: 0,
     })
+    expect(imported.payload.items[1]).toMatchObject({ isParent: false })
   })
 
   it('produces a restorable tree', () => {

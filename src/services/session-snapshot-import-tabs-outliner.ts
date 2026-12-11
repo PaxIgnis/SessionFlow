@@ -313,6 +313,7 @@ export function buildOutlinerImport(
     }
     enqueue(node.children, next)
   }
+  // Windows left empty here are dropped by parseSessionSnapshotImport.
   const payload = validateSessionSnapshotPayload({ schemaVersion: 1, items })
   return {
     payload,

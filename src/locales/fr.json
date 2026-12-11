@@ -848,5 +848,6 @@
   "windowId": "Identifiant de fenêtre $1",
   "windowPositionTrackingDescription": "Fréquence d’enregistrement de la taille et de la position des fenêtres pour rouvrir les fenêtres enregistrées là où vous les avez laissées.",
   "windows": "Fenêtres",
+  "windowsWithoutAnyItemsWereNotImported": "Les fenêtres sans aucun élément n’ont pas été importées.",
   "yesterday": "Hier"
 }

@@ -52,7 +52,8 @@ export function projectSnapshotForRestore(options: RestoreProjectionOptions): {
       const selectedChildren = source.children.filter((child) =>
         selected.has(child.uid),
       )
-      if (options.mode !== 'all' && selectedChildren.length === 0) continue
+      // Snapshots imported before empty windows were dropped may hold some.
+      if (selectedChildren.length === 0) continue
       restored.push(
         restoreWindow(
           source,

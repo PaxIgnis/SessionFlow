@@ -17,14 +17,17 @@ describe('Tab Stash snapshot import', () => {
     const imported = parseSessionSnapshotImport(exportMarkdown)
     expect(imported.summary).toEqual({
       source: 'tab-stash',
-      counts: { windows: 4, tabs: 7, notes: 3, separators: 0 },
+      counts: { windows: 3, tabs: 7, notes: 3, separators: 0 },
       warnings: [
         expect.objectContaining({ code: 'groups-as-windows', count: 4 }),
+        expect.objectContaining({ code: 'empty-windows', count: 1 }),
       ],
     })
-    const [loose, saved, renamed, empty] = imported.payload
-      .items as SnapshotWindow[]
-    for (const window of [loose, saved, renamed, empty])
+    // The "Empty stash" folder holds nothing, so it has no window.
+    const windows = imported.payload.items as SnapshotWindow[]
+    expect(windows).toHaveLength(3)
+    const [loose, saved, renamed] = windows
+    for (const window of windows)
       expect(window).toMatchObject({
         type: TreeItemType.WINDOW,
         state: State.SAVED,
@@ -95,12 +98,6 @@ describe('Tab Stash snapshot import', () => {
       isParent: false,
     })
     expect(emptySub).not.toHaveProperty('parentUid')
-
-    expect(empty).toMatchObject({
-      title: 'Empty stash',
-      isParent: false,
-      children: [],
-    })
 
     const restored = projectSnapshotForRestore({
       payload: imported.payload,
