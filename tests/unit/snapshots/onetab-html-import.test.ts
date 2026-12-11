@@ -114,11 +114,14 @@ describe('OneTab HTML snapshot import', () => {
     ])
   })
 
-  it('skips rows without a link and imports empty groups as empty windows', () => {
-    const [window] = parseSessionSnapshotImport(
+  it('skips rows without a link and drops groups left empty', () => {
+    const imported = parseSessionSnapshotImport(
       page(group('', '<div class="tab"><a class="tabLink">No link</a></div>')),
-    ).payload.items as SnapshotWindow[]
-    expect(window).toMatchObject({ isParent: false, children: [] })
+    )
+    expect(imported.payload.items).toEqual([])
+    expect(imported.summary.warnings).toContainEqual(
+      expect.objectContaining({ code: 'empty-windows', count: 1 }),
+    )
   })
 
   it('rejects other HTML pages', () => {

@@ -686,7 +686,7 @@ describe('background session snapshots', () => {
         id: 'snapshot-1',
         protected: true,
         trigger: 'import',
-        counts: { windows: 4, tabs: 7, notes: 3, separators: 0 },
+        counts: { windows: 3, tabs: 7, notes: 3, separators: 0 },
         importSummary: { source: 'tab-stash' },
       },
     })
@@ -743,7 +743,18 @@ describe('background session snapshots', () => {
           incognito: true,
           state: State.SAVED,
           indentLevel: 0,
-          children: [],
+          children: [
+            {
+              type: TreeItemType.TAB,
+              uid: 'private-tab',
+              windowUid: 'private-window',
+              state: State.SAVED,
+              url: 'https://example.com/',
+              title: 'Example',
+              pinned: false,
+              indentLevel: 1,
+            },
+          ],
         },
       ]),
     )

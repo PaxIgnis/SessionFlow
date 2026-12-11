@@ -826,5 +826,6 @@
   "windowId": "Fenster-ID $1",
   "windowPositionTrackingDescription": "Wie oft Fenstergrößen und -positionen erfasst werden, damit gespeicherte Fenster wieder an ihrer letzten Position geöffnet werden können.",
   "windows": "Fenster",
+  "windowsWithoutAnyItemsWereNotImported": "Fenster ohne Einträge wurden nicht importiert.",
   "yesterday": "Gestern"
 }

@@ -6,7 +6,11 @@ import type {
 } from '@/types/session-snapshots'
 
 const warningKeys = {
+  'session-flow': {
+    'empty-windows': 'windowsWithoutAnyItemsWereNotImported',
+  },
   'session-buddy': {
+    'empty-windows': 'windowsWithoutAnyItemsWereNotImported',
     'collections-as-notes':
       'collectionsWerePreservedAsNoteBranchesContainingSavedWindows',
     'history-not-imported':
@@ -21,6 +25,7 @@ const warningKeys = {
       'chromespecificURLsWerePreservedButMayNotOpenInFirefox',
   },
   'tab-session-manager': {
+    'empty-windows': 'windowsWithoutAnyItemsWereNotImported',
     'sessions-as-notes':
       'sessionNamesAndTagsWerePreservedAsNoteBranchesContaining',
     'containers-not-imported':
@@ -38,6 +43,7 @@ const warningKeys = {
       'chromespecificURLsWerePreservedButMayNotOpenInFirefox',
   },
   onetab: {
+    'empty-windows': 'windowsWithoutAnyItemsWereNotImported',
     'groups-as-windows': 'eachOneTabGroupWasImportedAsASavedWindowGroup',
     'browser-specific-urls':
       'chromespecificURLsWerePreservedButMayNotOpenInFirefox',
@@ -45,10 +51,12 @@ const warningKeys = {
       'someGroupCreationDatesWereNotImportedBecauseTheirDate',
   },
   'tab-stash': {
+    'empty-windows': 'windowsWithoutAnyItemsWereNotImported',
     'groups-as-windows': 'eachStashFolderWasImportedAsASavedWindowSubfolders',
     'dates-not-imported': 'someStashDatesWereNotImportedBecauseTheirDateFormat',
   },
   'simple-tab-groups': {
+    'empty-windows': 'windowsWithoutAnyItemsWereNotImported',
     'groups-as-windows': 'eachGroupWasImportedAsASavedWindowGroupSettingsSuch',
     'pinned-tabs-window': 'pinnedTabsWerePlacedInASeparateSavedWindow',
     'containers-not-imported':
@@ -62,6 +70,7 @@ const warningKeys = {
       'savedFaviconsAndThumbnailsWereNotImportedAvailableSession',
   },
   'tabs-outliner': {
+    'empty-windows': 'windowsWithoutAnyItemsWereNotImported',
     'nested-windows':
       'nestedWindowsWereMovedBelowTheirContainingWindowAsSiblings',
     'groups-as-notes': 'tabsOutlinerGroupsWereConvertedToNoteBranches',

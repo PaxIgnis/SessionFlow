@@ -46,6 +46,58 @@ import { TreeItemType } from '@/types/session-tree'
 export function parseSessionSnapshotImport(
   json: string,
 ): ParsedSessionSnapshotImport {
+  return dropEmptyWindows(parseImportFormat(json))
+}
+
+// Several formats can hold a window or group without any tabs, and Tabs
+// Outliner can leave one empty when its nested windows move out. Session Flow
+// has no empty windows, so none are imported, whatever the source.
+function dropEmptyWindows(
+  parsed: ParsedSessionSnapshotImport,
+): ParsedSessionSnapshotImport {
+  const { payload, summary } = parsed
+  const items = payload.items.filter(
+    (item) => item.type !== TreeItemType.WINDOW || item.children.length > 0,
+  )
+  const dropped = payload.items.length - items.length
+  if (!dropped) return parsed
+  // A note above a dropped window may be left without children.
+  const parentUids = new Set(
+    items.flatMap((item) => (item.parentUid ? [item.parentUid] : [])),
+  )
+  const droppedParentUids = new Set(
+    payload.items.flatMap((item) =>
+      item.type === TreeItemType.WINDOW &&
+      !item.children.length &&
+      item.parentUid
+        ? [item.parentUid]
+        : [],
+    ),
+  )
+  for (const item of items) {
+    if (droppedParentUids.has(item.uid) && !parentUids.has(item.uid)) {
+      item.isParent = false
+      item.collapsed = false
+    }
+  }
+  return {
+    payload: { ...payload, items },
+    summary: {
+      ...summary,
+      counts: countSnapshotItems(items),
+      warnings: [
+        ...summary.warnings,
+        {
+          code: 'empty-windows',
+          count: dropped,
+          message: 'Windows without any items were not imported.',
+        },
+      ],
+    },
+  }
+}
+
+function parseImportFormat(json: string): ParsedSessionSnapshotImport {
   let value: unknown
   try {
     value = JSON.parse(json.replace(/^\uFEFF/, ''))

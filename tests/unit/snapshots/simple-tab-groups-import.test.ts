@@ -131,10 +131,8 @@ describe('Simple Tab Groups snapshot import', () => {
       url: 'about:blank',
       title: 'about:blank',
     })
-    expect(windowsOf(backupWith([]))[0]).toMatchObject({
-      isParent: false,
-      children: [],
-    })
+    // A group without tabs has nothing to show in a window.
+    expect(windowsOf(backupWith([]))).toEqual([])
   })
 
   it('repairs out-of-range, self and cyclic opener offsets without dropping tabs', () => {
