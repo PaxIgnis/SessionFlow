@@ -1241,6 +1241,7 @@ describe('generic tree item structural actions', () => {
       window.uid,
       false,
       false,
+      true,
     )
     expect(resolved).toBe(false)
 

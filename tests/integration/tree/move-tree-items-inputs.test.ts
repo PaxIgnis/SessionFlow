@@ -96,7 +96,7 @@ describe('moveTreeItems input normalization', () => {
     expect(emittedDeltas).toEqual([])
   })
 
-  it('does not treat a same-index drop outside a native group as a no-op', async () => {
+  it('treats a same-index drop at the edge of its own group as a no-op', async () => {
     const fakeBrowser = installFakeBrowser()
     const group = {
       uid: 'group-1' as UID,
@@ -129,8 +129,9 @@ describe('moveTreeItems input normalization', () => {
 
     await Tree.moveTreeItems([moved.uid], 1, undefined, window.uid, false, true)
 
-    expect(fakeBrowser.tabs.ungroup).toHaveBeenCalledWith([moved.id])
-    expect(moved.tabGroup).toBeUndefined()
+    expect(fakeBrowser.tabs.ungroup).not.toHaveBeenCalled()
+    expect(fakeBrowser.tabs.move).not.toHaveBeenCalled()
+    expect(moved.tabGroup).toEqual(group)
     expect(remaining.tabGroup).toEqual(group)
     expectTreeInvariants()
   })

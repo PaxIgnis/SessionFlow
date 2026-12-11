@@ -457,6 +457,12 @@ export function getDropTabGroup(
   const belowGroup =
     below?.type === TreeItemType.TAB ? below.tabGroup : undefined
 
+  const sourceGroupUid = sharedTabGroupUid(children, movedItemUids)
+  if (sourceGroupUid) {
+    if (aboveGroup?.uid === sourceGroupUid) return cloneGroup(aboveGroup)
+    if (belowGroup?.uid === sourceGroupUid) return cloneGroup(belowGroup)
+  }
+
   if (aboveGroup && belowGroup) {
     return aboveGroup.uid === belowGroup.uid
       ? cloneGroup(aboveGroup)
@@ -468,6 +474,22 @@ export function getDropTabGroup(
       : belowGroup && cloneGroup(belowGroup)
   }
   return undefined
+}
+
+/** The group every moved tab belongs to, if they all belong to the same one. */
+function sharedTabGroupUid(
+  children: TreeItem[],
+  itemUids: Set<UID>,
+): UID | undefined {
+  const childrenByUid = new Map(children.map((item) => [item.uid, item]))
+  const tabs = [...itemUids]
+    .map((uid) => childrenByUid.get(uid) ?? Tree.tabsByUid.get(uid))
+    .filter((item): item is Tab => item?.type === TreeItemType.TAB)
+  const groupUid = tabs[0]?.tabGroup?.uid
+  if (!groupUid) return undefined
+  return tabs.every((tab) => tab.tabGroup?.uid === groupUid)
+    ? groupUid
+    : undefined
 }
 
 /** Applies the resolved drop group to every moved tab, including descendants. */

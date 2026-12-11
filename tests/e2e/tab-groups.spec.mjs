@@ -275,10 +275,11 @@ describe('native Firefox tab-group workflows', () => {
       SOURCE_GROUP_TITLE,
     )
 
+    // Below Initial would still border Beta, which keeps Alpha in the group.
     await sessionTree.dragTreeItem(
       SESSION_FIXTURE_TITLES.alpha,
       SESSION_FIXTURE_TITLES.initial,
-      DropPosition.Below,
+      DropPosition.Above,
     )
 
     await waitForNativeGroup(
