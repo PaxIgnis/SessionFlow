@@ -10,6 +10,7 @@ import {
 } from '@/services/i18n'
 import { localizedImportWarning } from '@/services/localized-import-warnings'
 import { SessionSnapshotClient } from '@/services/session-snapshot-client'
+import { snapshotFaviconUrls } from '@/services/session-snapshot-codec'
 import {
   snapshotIdsToRetain,
   snapshotRetentionPolicy,
@@ -19,6 +20,7 @@ import { NUMERIC_SETTING_BOUNDS } from '@/services/settings-actions'
 import { formatBytes } from '@/services/storage-usage'
 import type {
   SessionSnapshotCounts,
+  SessionSnapshotFaviconFetchMode,
   SessionSnapshotMetadata,
   SessionSnapshotRecord,
   SessionSnapshotRestoreMode,
@@ -110,6 +112,26 @@ const loading = ref(false)
 const importFileInput = ref<HTMLInputElement>()
 const successMessage = ref('')
 const confirmation = ref<ConfirmationState>()
+// A fetch can take a while, so each snapshot has its own busy state instead
+// of locking the whole page through run().
+const faviconFetches = reactive(
+  new Map<string, SessionSnapshotFaviconFetchMode>(),
+)
+const fetchingFavicons = computed(() =>
+  selectedSnapshotId.value
+    ? faviconFetches.get(selectedSnapshotId.value)
+    : undefined,
+)
+const snapshotFaviconSummary = computed(() =>
+  Favicons.summarizeFaviconDomains(
+    selectedRecord.value
+      ? snapshotFaviconUrls(
+          selectedRecord.value.payload.items,
+          Settings.values.cachePrivateTabFavicons,
+        )
+      : [],
+  ),
+)
 const groupedSnapshots = computed(() => groupSnapshotsByPeriod(snapshots.value))
 const selectedMetadata = computed(() =>
   snapshots.value.find((snapshot) => snapshot.id === selectedSnapshotId.value),
@@ -191,14 +213,28 @@ const refreshAfterBackupRestore = () => {
   void Favicons.reloadCacheFromStorage().then(() => refresh())
 }
 
+// Icons fetched elsewhere, such as by the startup refresh or a fetch this
+// page did not start, update the counts and the tree as they are saved.
+// Returns nothing, so other listeners still answer their own messages.
+const reloadFaviconsOnCacheUpdate = (message: unknown): undefined => {
+  if (
+    (message as { type?: unknown } | null)?.type === 'FAVICON_CACHE_UPDATED'
+  ) {
+    void Favicons.reloadCacheFromStorage()
+  }
+  return undefined
+}
+
 onMounted(async () => {
   window.addEventListener(BACKUP_RESTORED_EVENT, refreshAfterBackupRestore)
+  browser.runtime.onMessage.addListener(reloadFaviconsOnCacheUpdate)
   await Favicons.init()
   await refresh()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener(BACKUP_RESTORED_EVENT, refreshAfterBackupRestore)
+  browser.runtime.onMessage.removeListener(reloadFaviconsOnCacheUpdate)
   if (successTimer) clearTimeout(successTimer)
   if (retentionTimer) clearTimeout(retentionTimer)
 })
@@ -210,6 +246,11 @@ async function refresh(preferredId?: string) {
     totalBytes.value = result.totalBytes
     window.dispatchEvent(new Event(SNAPSHOTS_CHANGED_EVENT))
     activeTreeEmpty.value = result.activeTreeEmpty
+    for (const { snapshotId, mode } of result.faviconFetches) {
+      if (!faviconFetches.has(snapshotId)) {
+        void followFaviconFetch(snapshotId, mode)
+      }
+    }
     const currentId = preferredId ?? selectedSnapshotId.value
     const nextId = snapshots.value.some((item) => item.id === currentId)
       ? currentId
@@ -484,6 +525,62 @@ async function restore(
   })
 }
 
+async function fetchSnapshotFavicons(mode: SessionSnapshotFaviconFetchMode) {
+  const id = selectedRecord.value?.metadata.id
+  if (!id || faviconFetches.has(id)) return
+  // Busy from the click, so a second click cannot start another fetch while
+  // Firefox asks for permission.
+  faviconFetches.set(id, mode)
+  // Request from the click gesture, before anything else is awaited.
+  if (!(await Favicons.requestFetchPermissions())) {
+    faviconFetches.delete(id)
+    showError(
+      i18n.t('faviconsNotFetched'),
+      i18n.t('faviconWebsiteAccessRequired'),
+    )
+    return
+  }
+  await followFaviconFetch(id, mode)
+}
+
+/**
+ * Starts a snapshot's favicon fetch, or joins the one the background is
+ * already running, and reports its result. A page reloaded mid-fetch calls
+ * this for each running fetch the snapshot list names.
+ */
+async function followFaviconFetch(
+  id: string,
+  mode: SessionSnapshotFaviconFetchMode,
+) {
+  faviconFetches.set(id, mode)
+  try {
+    const result = await SessionSnapshotClient.fetchFavicons(id, mode)
+    // The background saved the icons; load them so this page shows them.
+    await Favicons.reloadCacheFromStorage()
+    // The counts describe this snapshot only, so they would mislead under
+    // another one. Its row shows the new count when it is selected again.
+    if (selectedSnapshotId.value !== id) return
+    showSuccess(
+      result.requested === 0
+        ? i18n.t('noFaviconsMissing')
+        : i18n.t('faviconsUpdated', [
+            formatNumber(result.updated),
+            formatNumber(result.requested),
+          ]),
+      // A fetch can run long enough for the user to look away; leave the
+      // result up for longer than the quick actions'.
+      8_000,
+    )
+  } catch (error) {
+    showError(
+      i18n.t('faviconsNotFetched'),
+      error instanceof Error ? error.message : String(error),
+    )
+  } finally {
+    faviconFetches.delete(id)
+  }
+}
+
 function confirmAction(
   options: Omit<ConfirmationState, 'kind' | 'resolve'>,
 ): Promise<boolean> {
@@ -498,13 +595,13 @@ function finishConfirmation(confirmed: boolean) {
   current?.resolve?.(confirmed)
 }
 
-function showSuccess(message: string): void {
+function showSuccess(message: string, durationMs = 3_000): void {
   if (successTimer) clearTimeout(successTimer)
   successMessage.value = message
   successTimer = setTimeout(() => {
     successMessage.value = ''
     successTimer = undefined
-  }, 3_000)
+  }, durationMs)
 }
 
 function showError(title: string, message: string): void {
@@ -1013,6 +1110,68 @@ function fileTimestamp(value: number) {
                 {{ i18n.t('deleteThisSnapshot') }}
               </button>
             </span>
+            <!-- Favicons for the snapshot's sites, on a line of their own. -->
+            <div
+              class="snapshot-favicons"
+              data-testid="snapshot-favicons"
+            >
+              <span
+                class="snapshot-favicons-status"
+                data-testid="snapshot-favicons-status"
+                >{{
+                  snapshotFaviconSummary.domains === 0
+                    ? i18n.t('snapshotHasNoWebsites')
+                    : i18n.t('snapshotFaviconsMissing', [
+                        formatNumber(snapshotFaviconSummary.missing),
+                        formatNumber(snapshotFaviconSummary.domains),
+                      ])
+                }}</span
+              >
+              <span class="snapshot-favicons-actions">
+                <button
+                  type="button"
+                  class="btn"
+                  data-testid="snapshot-fetch-missing-favicons"
+                  :disabled="
+                    fetchingFavicons !== undefined ||
+                    snapshotFaviconSummary.missing === 0
+                  "
+                  :aria-busy="fetchingFavicons === 'missing'"
+                  @click="fetchSnapshotFavicons('missing')"
+                >
+                  <template v-if="fetchingFavicons === 'missing'"
+                    >{{ i18n.t('fetchingFavicons')
+                    }}<span
+                      class="loading-dots"
+                      aria-hidden="true"
+                    ></span
+                  ></template>
+                  <template v-else>{{
+                    i18n.t('fetchMissingFavicons')
+                  }}</template>
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  data-testid="snapshot-refresh-all-favicons"
+                  :disabled="
+                    fetchingFavicons !== undefined ||
+                    snapshotFaviconSummary.domains === 0
+                  "
+                  :aria-busy="fetchingFavicons === 'all'"
+                  @click="fetchSnapshotFavicons('all')"
+                >
+                  <template v-if="fetchingFavicons === 'all'"
+                    >{{ i18n.t('fetchingFavicons')
+                    }}<span
+                      class="loading-dots"
+                      aria-hidden="true"
+                    ></span
+                  ></template>
+                  <template v-else>{{ i18n.t('refreshAllFavicons') }}</template>
+                </button>
+              </span>
+            </div>
           </footer>
         </template>
         <div
@@ -1431,6 +1590,24 @@ function fileTimestamp(value: number) {
   align-items: center;
   gap: 8px;
   margin-left: auto;
+}
+
+.snapshot-favicons {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  padding-top: 10px;
+  border-top: 1px solid var(--options-hairline);
+  color: var(--options-text-muted);
+  font-size: 0.8125rem;
+}
+
+.snapshot-favicons-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .snapshot-footer-spacer {

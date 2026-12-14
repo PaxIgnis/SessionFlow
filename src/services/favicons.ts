@@ -23,6 +23,7 @@ interface FaviconImageFetchResult {
 const FAVICON_PERMISSION_ORIGINS = ['http://*/*', 'https://*/*']
 const FAVICON_FETCH_TIMEOUT_MS = 10_000
 const MAX_FAVICON_BYTES = 1024 * 1024
+export const FAVICON_FETCH_CONCURRENCY = 6
 const PRIVATE_BROWSING_ICON = '/icons/private-browsing.svg'
 const FIREFOX_INTERNAL_PAGE_ICON_PREFIX = '/icons/firefox/'
 
@@ -77,6 +78,38 @@ export function firefoxInternalPageIconStyle(
   }
 }
 
+/** How many of a set of page URLs' domains have a cached favicon. */
+export interface FaviconDomainSummary {
+  /** Distinct web domains among the URLs. */
+  domains: number
+  /** Domains among them with no cached favicon. */
+  missing: number
+}
+
+/**
+ * Lets at most `limit` tasks run at once, across every caller. Tasks start
+ * synchronously while a slot is free; the rest wait their turn.
+ */
+class ConcurrencyLimit {
+  private active = 0
+  private readonly waiting: Array<() => void> = []
+
+  constructor(private readonly limit: number) {}
+
+  async run<T>(task: () => Promise<T>): Promise<T> {
+    while (this.active >= this.limit) {
+      await new Promise<void>((resolve) => this.waiting.push(resolve))
+    }
+    this.active += 1
+    try {
+      return await task()
+    } finally {
+      this.active -= 1
+      this.waiting.shift()?.()
+    }
+  }
+}
+
 /**
  * Replaces a broken favicon without retaining state from the URL that failed.
  */
@@ -102,6 +135,11 @@ export class FaviconService {
     Promise<FaviconImageFetchResult>
   >()
   private readonly domainGenerations = new Map<string, number>()
+  // Shared by every bulk fetch, so a startup refresh and snapshot fetches
+  // running together still stay within the cap.
+  private readonly bulkFetchLimit = new ConcurrencyLimit(
+    FAVICON_FETCH_CONCURRENCY,
+  )
   /*
    * Change counters per domain and per faviconless page. getFavicon reads the
    * entry for its own key, so a row re-renders only when its icon changes.
@@ -431,11 +469,27 @@ export class FaviconService {
       }
     })
 
-    const tasks = Array.from(firstUrlByDomain.values()).map((url) =>
-      this.fetchAndStoreFavicon(url),
+    await Promise.allSettled(
+      Array.from(firstUrlByDomain.values()).map((url) =>
+        this.bulkFetchLimit.run(() => this.fetchAndStoreFavicon(url)),
+      ),
     )
-    await Promise.allSettled(tasks)
     await this.saveCacheToStorage()
+  }
+
+  /**
+   * Counts the web domains among the URLs and how many have no cached icon.
+   * Reactive: a computed that calls it updates when one of those domains is
+   * cached or removed.
+   */
+  public summarizeFaviconDomains(urls: Iterable<string>): FaviconDomainSummary {
+    const domains = this.getFirstWebUrlByDomain(urls)
+    let missing = 0
+    for (const domain of domains.keys()) {
+      void this.domainVersions.get(domain)
+      if (!this.cache.get(domain)?.dataUrl) missing += 1
+    }
+    return { domains: domains.size, missing }
   }
 
   /**
@@ -490,19 +544,24 @@ export class FaviconService {
       })
 
     const previousEntries = new Map<string, FaviconCacheEntry | undefined>()
-    const tasks = Array.from(dueDomains).map((domain) => {
-      previousEntries.set(domain, this.cache.get(domain))
-      const liveTab = liveTabByDomain.get(domain)
-      if (liveTab?.favIconUrl) {
-        return this.updateFavicon(
-          liveTab.favIconUrl,
-          liveTab as browser.tabs.Tab,
-        )
-      }
-      return this.fetchAndStoreFavicon(firstUrlByDomain.get(domain)!)
-    })
+    dueDomains.forEach((domain) =>
+      previousEntries.set(domain, this.cache.get(domain)),
+    )
 
-    await Promise.allSettled(tasks)
+    await Promise.allSettled(
+      Array.from(dueDomains).map((domain) =>
+        this.bulkFetchLimit.run(() => {
+          const liveTab = liveTabByDomain.get(domain)
+          if (liveTab?.favIconUrl) {
+            return this.updateFavicon(
+              liveTab.favIconUrl,
+              liveTab as browser.tabs.Tab,
+            )
+          }
+          return this.fetchAndStoreFavicon(firstUrlByDomain.get(domain)!)
+        }),
+      ),
+    )
     await this.saveCacheToStorage()
 
     return Array.from(dueDomains).flatMap((domain) => {
@@ -693,6 +752,8 @@ export class FaviconService {
       const response = await fetch(url, {
         signal: controller.signal,
         redirect: 'follow',
+        cache: 'no-store',
+        credentials: 'omit',
       })
       if (!response.ok) {
         return { allowFallback: true }
@@ -829,6 +890,8 @@ export class FaviconService {
       const response = await fetch(url, {
         signal: controller.signal,
         redirect: 'follow',
+        cache: 'no-store',
+        credentials: 'omit',
       })
       if (!response.ok) return undefined
       const responseUrl = response.url || url

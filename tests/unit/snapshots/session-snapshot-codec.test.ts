@@ -3,8 +3,10 @@ import { Tree } from '@/services/background-tree'
 import {
   captureSessionSnapshot,
   createSessionSnapshotExport,
+  snapshotFaviconUrls,
   validateSessionSnapshotPayload,
 } from '@/services/session-snapshot-codec'
+import type { SnapshotTopLevelItem } from '@/types/session-snapshots'
 import { State, TreeItemType } from '@/types/session-tree'
 import {
   createNote,
@@ -283,6 +285,45 @@ describe('session snapshot codec', () => {
         ],
       }),
     ).toThrow('Invalid snapshot window child parent relationship')
+  })
+})
+
+describe('snapshot favicon URLs', () => {
+  const tab = (url: string) => ({
+    type: TreeItemType.TAB,
+    uid: url,
+    url,
+    title: url,
+    state: State.SAVED,
+    indentLevel: 1,
+  })
+  const items = [
+    createSnapshotWindow('normal', [
+      tab('https://a.test/1'),
+      createSnapshotNote('https://note.test/', { indentLevel: 1 }),
+      tab(''),
+      tab('https://b.test/1'),
+    ]),
+    {
+      ...createSnapshotWindow('private', [tab('https://private.test/1')]),
+      incognito: true,
+    },
+    { type: TreeItemType.SEPARATOR, uid: 'separator', indentLevel: 0 },
+  ] as unknown as SnapshotTopLevelItem[]
+
+  it('lists the URLs of tabs in normal windows only', () => {
+    expect(snapshotFaviconUrls(items, false)).toEqual([
+      'https://a.test/1',
+      'https://b.test/1',
+    ])
+  })
+
+  it('includes tabs in private windows when private favicons are cached', () => {
+    expect(snapshotFaviconUrls(items, true)).toEqual([
+      'https://a.test/1',
+      'https://b.test/1',
+      'https://private.test/1',
+    ])
   })
 })
 

@@ -14,10 +14,18 @@ import {
 import { grantFirefoxExtensionOrigins } from './support/firefox-chrome-context.mjs'
 import { FIREFOX_EXTENSION_ID } from './support/firefox-extension.mjs'
 import { closeOptionsPage, openOptionsPage } from './support/options-page.mjs'
+import { sendSnapshotRequest } from './support/session-snapshots.mjs'
 
 describe('favicon and redirect workflows', () => {
   let server
   let origin
+  // While on, requests for a page marked held=1 wait until releaseHeld().
+  let holdRequests = false
+  const heldRequests = []
+
+  function releaseHeld() {
+    for (const serve of heldRequests.splice(0)) serve()
+  }
   let seed
   let popup
   let sessionTree
@@ -32,6 +40,17 @@ describe('favicon and redirect workflows', () => {
     ).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '')
     server = http.createServer((request, response) => {
       const url = new URL(request.url, 'http://127.0.0.1')
+      if (holdRequests && url.searchParams.get('held') === '1') {
+        heldRequests.push(() => servePage(url, response))
+        return
+      }
+      servePage(url, response)
+    })
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    origin = `http://127.0.0.1:${address.port}`
+
+    function servePage(url, response) {
       if (url.pathname === '/redirect-loading') {
         response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
         response.end(loadingPage)
@@ -59,13 +78,12 @@ describe('favicon and redirect workflows', () => {
           href ? `<link rel="icon" href="${href}">` : ''
         }</head><body><h1>${escapeHtml(title)}</h1></body></html>`,
       )
-    })
-    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-    const address = server.address()
-    origin = `http://127.0.0.1:${address.port}`
+    }
   })
 
   after(async () => {
+    holdRequests = false
+    releaseHeld()
     await new Promise((resolve) => server.close(resolve))
   })
 
@@ -326,6 +344,80 @@ describe('favicon and redirect workflows', () => {
     // favicon Firefox reported last; it can report the normal tab's own icon
     // again once the private tab closes. A pruned entry shows the default.
     await waitForFavicon(normalUid, (src) => !isDefaultIcon(src))
+  })
+
+  it('follows a snapshot favicon refresh across a settings page reload (FV-15)', async () => {
+    await browser.switchToWindow(popup.popupHandle)
+    expect(
+      await grantFirefoxExtensionOrigins(FIREFOX_EXTENSION_ID, [
+        'http://*/*',
+        'https://*/*',
+      ]),
+    ).toBe(true)
+    await navigateSeed(
+      `${origin}/page?mode=http&color=red&held=1&title=${encodeURIComponent('FV Snapshot Site')}`,
+      'FV Snapshot Site',
+    )
+    await waitForTreeTabUid('FV Snapshot Site')
+    await browser.switchToWindow(popup.popupHandle)
+    await sendSnapshotRequest({ action: 'clearSessionSnapshots' })
+    const created = await sendSnapshotRequest({
+      action: 'createSessionSnapshot',
+    })
+    expect(created.ok).toBe(true)
+    // Leave 127.0.0.1 with no open tab, so the refresh cannot reuse a live
+    // tab's icon. Its /favicon.ico request drops the port and fails, and its
+    // fallback request for the page HTML is the one held here.
+    await navigateSeed(
+      `${origin.replace('127.0.0.1', 'localhost')}/page?mode=data&color=blue&title=${encodeURIComponent('FV Other Host')}`,
+      'FV Other Host',
+    )
+
+    const refreshedAfter = Date.now()
+    const refreshButton = () =>
+      $('[data-testid="snapshot-refresh-all-favicons"]')
+    const options = await openOptionsPage()
+    try {
+      await options.page.selectSection('settings_snapshots')
+      holdRequests = true
+      await (await refreshButton()).click()
+      await browser.waitUntil(() => heldRequests.length > 0, {
+        timeoutMsg: 'Expected the refresh to request the snapshot site.',
+      })
+      await expect(refreshButton()).toHaveText('Fetching favicons')
+
+      // The favicon fetch times out after ten seconds, so reload promptly.
+      await browser.refresh()
+      await options.page.expectLoaded()
+      await options.page.selectSection('settings_snapshots')
+      await expect(refreshButton()).toHaveText('Fetching favicons')
+      await expect(refreshButton()).toHaveAttribute('aria-busy', 'true')
+      await expect(refreshButton()).toBeDisabled()
+      // The reloaded page joined the running fetch instead of starting one.
+      expect(heldRequests).toHaveLength(1)
+
+      holdRequests = false
+      releaseHeld()
+      await expect($('.snapshot-success-toast')).toHaveText(
+        'Favicons updated: 1 of 1.',
+      )
+      await expect($('[data-testid="snapshot-favicons-status"]')).toHaveText(
+        'Sites without a favicon: 0 of 1',
+      )
+      await expect(refreshButton()).toHaveText('Refresh all favicons')
+      const entry = (await readFaviconCache()).entries.find(
+        (cached) => cached.url === '127.0.0.1',
+      )
+      expect(entry?.timestamp).toBeGreaterThanOrEqual(refreshedAfter)
+    } finally {
+      holdRequests = false
+      releaseHeld()
+      await browser.switchToWindow(options.optionsHandle)
+      await sendSnapshotRequest({ action: 'clearSessionSnapshots' }).catch(
+        () => undefined,
+      )
+      await closeOptionsPage(options.optionsHandle, popup.popupHandle)
+    }
   })
 
   it('shows a blank dark background before the redirect module is ready', async () => {

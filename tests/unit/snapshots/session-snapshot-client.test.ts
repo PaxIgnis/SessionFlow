@@ -28,6 +28,23 @@ describe('session snapshot client', () => {
     })
   })
 
+  it("asks the background to fetch one snapshot's favicons", async () => {
+    const fakeBrowser = installFakeBrowser()
+    fakeBrowser.runtime.sendMessage.mockResolvedValue({
+      ok: true,
+      data: { requested: 3, updated: 2 },
+    })
+
+    await expect(
+      SessionSnapshotClient.fetchFavicons('snapshot-1', 'missing'),
+    ).resolves.toEqual({ requested: 3, updated: 2 })
+    expect(browser.runtime.sendMessage).toHaveBeenCalledWith({
+      action: 'fetchSessionSnapshotFavicons',
+      snapshotId: 'snapshot-1',
+      mode: 'missing',
+    })
+  })
+
   it('copies reactive selected UIDs into structured-cloneable restore messages', async () => {
     const fakeBrowser = installFakeBrowser()
     const selectedUids = reactive(['tab-1' as UID])
