@@ -1,6 +1,8 @@
 import { i18n } from '@/services/i18n'
 import type {
   SessionSnapshotExport,
+  SessionSnapshotFaviconFetchMode,
+  SessionSnapshotFaviconFetchResult,
   SessionSnapshotImportResult,
   SessionSnapshotListResult,
   SessionSnapshotMetadata,
@@ -62,6 +64,12 @@ export const SessionSnapshotClient = {
     request<SessionSnapshotExport>({
       action: 'getSessionSnapshotExport',
       snapshotId,
+    }),
+  fetchFavicons: (snapshotId: string, mode: SessionSnapshotFaviconFetchMode) =>
+    request<SessionSnapshotFaviconFetchResult>({
+      action: 'fetchSessionSnapshotFavicons',
+      snapshotId,
+      mode,
     }),
   restoreSummary: (options: {
     snapshotId: string

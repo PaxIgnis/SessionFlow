@@ -151,6 +151,21 @@ export interface SessionSnapshotExport {
 
 export type SessionSnapshotRestoreMode = 'all' | 'selected'
 
+/** missing: only domains with no cached icon. all: every domain, again. */
+export type SessionSnapshotFaviconFetchMode = 'missing' | 'all'
+
+export interface SessionSnapshotFaviconFetch {
+  snapshotId: string
+  mode: SessionSnapshotFaviconFetchMode
+}
+
+export interface SessionSnapshotFaviconFetchResult {
+  /** Domains the fetch tried. */
+  requested: number
+  /** Domains whose cached icon was added or replaced. */
+  updated: number
+}
+
 export type SessionSnapshotRequest =
   | { action: 'listSessionSnapshots' }
   | { action: 'getSessionSnapshot'; snapshotId: string }
@@ -165,6 +180,11 @@ export type SessionSnapshotRequest =
   | { action: 'clearSessionSnapshots' }
   | { action: 'applySessionSnapshotRetention' }
   | { action: 'getSessionSnapshotExport'; snapshotId: string }
+  | {
+      action: 'fetchSessionSnapshotFavicons'
+      snapshotId: string
+      mode: SessionSnapshotFaviconFetchMode
+    }
   | {
       action: 'getSessionSnapshotRestoreSummary'
       snapshotId: string
@@ -183,6 +203,8 @@ export interface SessionSnapshotListResult {
   snapshots: SessionSnapshotMetadata[]
   totalBytes: number
   activeTreeEmpty: boolean
+  /** Favicon fetches still running, so a reloaded page can follow them. */
+  faviconFetches: SessionSnapshotFaviconFetch[]
 }
 
 export interface SessionSnapshotRecord {
@@ -195,5 +217,5 @@ export type SessionSnapshotResponse<T = unknown> =
   | {
       ok: false
       error: string
-      code?: 'safety-snapshot-failed'
+      code?: 'safety-snapshot-failed' | 'favicon-permission-missing'
     }

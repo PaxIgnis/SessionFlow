@@ -88,6 +88,26 @@ export function countSnapshotItems(
   return counts
 }
 
+/**
+ * Lists the page URLs of a snapshot's tabs whose favicons may be fetched.
+ * Tabs in private windows count only when private favicons are cached, the
+ * same rule the live tree follows.
+ */
+export function snapshotFaviconUrls(
+  items: readonly SnapshotTopLevelItem[],
+  includePrivate: boolean,
+): string[] {
+  const urls: string[] = []
+  for (const item of items) {
+    if (item.type !== TreeItemType.WINDOW) continue
+    if (item.incognito && !includePrivate) continue
+    for (const child of item.children) {
+      if (child.type === TreeItemType.TAB && child.url) urls.push(child.url)
+    }
+  }
+  return urls
+}
+
 export function validateSessionSnapshotPayload(
   value: unknown,
 ): SessionSnapshotPayload {

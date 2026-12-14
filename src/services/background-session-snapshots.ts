@@ -1,9 +1,11 @@
 import { i18n } from '@/services/i18n'
 import { Tree } from '@/services/background-tree'
+import { Favicons, type FaviconService } from '@/services/favicons'
 import {
   captureSessionSnapshot,
   exportValidatedSessionSnapshot,
   describeSessionSnapshot,
+  snapshotFaviconUrls,
 } from '@/services/session-snapshot-codec'
 import {
   IndexedDbSessionSnapshotRepository,
@@ -19,6 +21,8 @@ import { Settings } from '@/services/settings'
 import type {
   SessionSnapshotCounts,
   SessionSnapshotExport,
+  SessionSnapshotFaviconFetchMode,
+  SessionSnapshotFaviconFetchResult,
   SessionSnapshotImportResult,
   SessionSnapshotListResult,
   SessionSnapshotMetadata,
@@ -43,7 +47,13 @@ interface SessionSnapshotServiceOptions {
     restoredItems: TopLevelTreeItem[],
     expectedCurrentItems: readonly TopLevelTreeItem[],
   ) => Promise<void>
+  favicons?: SnapshotFaviconService
 }
+
+type SnapshotFaviconService = Pick<
+  FaviconService,
+  'init' | 'hasFetchPermissions' | 'refreshFavicons' | 'summarizeFaviconDomains'
+>
 
 interface RestoreOptions {
   snapshotId: string
@@ -73,6 +83,16 @@ export class SessionSnapshotService {
     restoredItems: TopLevelTreeItem[],
     expectedCurrentItems: readonly TopLevelTreeItem[],
   ) => Promise<void>
+  private readonly favicons: SnapshotFaviconService
+  // One running fetch per snapshot. A page reloaded mid-fetch, or a second
+  // settings tab, joins it instead of fetching every site again.
+  private readonly faviconFetches = new Map<
+    string,
+    {
+      mode: SessionSnapshotFaviconFetchMode
+      result: Promise<SessionSnapshotFaviconFetchResult>
+    }
+  >()
 
   constructor(options: SessionSnapshotServiceOptions) {
     this.treeInitializedPromise = new Promise<void>((resolve) => {
@@ -86,6 +106,7 @@ export class SessionSnapshotService {
       options.persistRestoreItems ??
       ((restoredItems, expectedCurrentItems) =>
         Tree.appendTreeItemsAfterPersist(restoredItems, expectedCurrentItems))
+    this.favicons = options.favicons ?? Favicons
   }
 
   /**
@@ -204,6 +225,12 @@ export class SessionSnapshotService {
           data: await this.exportSnapshot(message.snapshotId),
         }
       }
+      if (message.action === 'fetchSessionSnapshotFavicons') {
+        return {
+          ok: true,
+          data: await this.fetchFavicons(message.snapshotId, message.mode),
+        }
+      }
       if (message.action === 'getSessionSnapshotRestoreSummary') {
         return { ok: true, data: await this.restoreSummary(message) }
       }
@@ -215,7 +242,9 @@ export class SessionSnapshotService {
         code:
           error instanceof SafetySnapshotError
             ? 'safety-snapshot-failed'
-            : undefined,
+            : error instanceof FaviconPermissionError
+              ? 'favicon-permission-missing'
+              : undefined,
       }
     }
   }
@@ -236,6 +265,10 @@ export class SessionSnapshotService {
       snapshots: await this.repository.listMetadata(),
       totalBytes: await this.repository.approximateBytes(),
       activeTreeEmpty: this.getTreeItems().length === 0,
+      faviconFetches: Array.from(
+        this.faviconFetches,
+        ([snapshotId, { mode }]) => ({ snapshotId, mode }),
+      ),
     }
   }
 
@@ -263,6 +296,68 @@ export class SessionSnapshotService {
     // The repository validates every payload it reads.
     const record = await this.repository.get(id)
     return exportValidatedSessionSnapshot(record.metadata, record.payload)
+  }
+
+  /**
+   * Fetches favicons for the domains of one snapshot's tabs into the shared
+   * cache. A request for a snapshot whose fetch is already running joins it
+   * and gets its result, whatever mode it asked for.
+   *
+   * Not serialized with the other snapshot operations: it only reads the
+   * snapshot, and a slow site must not hold up captures or restores.
+   */
+  fetchFavicons(
+    id: string,
+    mode: SessionSnapshotFaviconFetchMode,
+  ): Promise<SessionSnapshotFaviconFetchResult> {
+    const running = this.faviconFetches.get(id)
+    if (running) return running.result
+
+    const result = this.fetchFaviconsNow(id, mode).finally(() => {
+      this.faviconFetches.delete(id)
+    })
+    this.faviconFetches.set(id, { mode, result })
+    return result
+  }
+
+  private async fetchFaviconsNow(
+    id: string,
+    mode: SessionSnapshotFaviconFetchMode,
+  ): Promise<SessionSnapshotFaviconFetchResult> {
+    const includePrivate = Settings.values.cachePrivateTabFavicons
+    const record = await this.repository.get(id)
+    const urls = snapshotFaviconUrls(record.payload.items, includePrivate)
+
+    await this.favicons.init()
+    const summary = this.favicons.summarizeFaviconDomains(urls)
+    const requested = mode === 'all' ? summary.domains : summary.missing
+    if (requested === 0) return { requested: 0, updated: 0 }
+    if (!(await this.favicons.hasFetchPermissions())) {
+      throw new FaviconPermissionError()
+    }
+
+    // An open tab's icon is what Firefox shows now, so prefer it to a fetch.
+    let openTabs: browser.tabs.Tab[] = []
+    try {
+      openTabs = await browser.tabs.query({})
+      if (!includePrivate) openTabs = openTabs.filter((tab) => !tab.incognito)
+    } catch (error) {
+      console.error('Failed to query open tabs for snapshot favicons', error)
+    }
+
+    const updated = await this.favicons.refreshFavicons(
+      urls,
+      mode === 'all' ? 0 : Number.POSITIVE_INFINITY,
+      openTabs,
+    )
+    if (updated.length > 0) {
+      try {
+        await browser.runtime.sendMessage({ type: 'FAVICON_CACHE_UPDATED' })
+      } catch {
+        console.debug('No open Session Tree to receive favicon cache updates')
+      }
+    }
+    return { requested, updated: updated.length }
   }
 
   importSnapshot(json: string): Promise<SessionSnapshotImportResult> {
@@ -563,6 +658,13 @@ export class SafetySnapshotError extends Error {
   }
 }
 
+export class FaviconPermissionError extends Error {
+  constructor() {
+    super(i18n.t('faviconWebsiteAccessRequired'))
+    this.name = 'FaviconPermissionError'
+  }
+}
+
 export const SessionSnapshots = new SessionSnapshotService({
   repository: new IndexedDbSessionSnapshotRepository(),
   getTreeItems: () => Tree.Items,
@@ -608,6 +710,12 @@ function isSnapshotRequest(value: unknown): value is SessionSnapshotRequest {
   }
   if (message.action === 'importSessionSnapshot') {
     return typeof message.json === 'string'
+  }
+  if (message.action === 'fetchSessionSnapshotFavicons') {
+    return (
+      typeof message.snapshotId === 'string' &&
+      (message.mode === 'missing' || message.mode === 'all')
+    )
   }
   if (message.action === 'setSessionSnapshotProtected') {
     return (

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { computed } from 'vue'
 import { DEFAULT_SETTINGS } from '@/defaults/settings'
-import { FaviconService } from '@/services/favicons'
+import { FAVICON_FETCH_CONCURRENCY, FaviconService } from '@/services/favicons'
 import { Settings } from '@/services/settings'
 import type { FaviconCacheEntry } from '@/types/favicons'
 import { installFakeBrowser } from '../../helpers/fake-browser'
@@ -495,7 +496,7 @@ describe('favicon service', () => {
     }
     const freshEntry = {
       url: 'fresh.test',
-      dataUrl: 'data:image/png;base64,fresh',
+      dataUrl: 'data:image/png;base64,ZnJlc2g=',
       timestamp: 9_500,
     }
     const cache = new Map([
@@ -559,6 +560,112 @@ describe('favicon service', () => {
       'missing.test',
     ])
     expect(saveCacheToStorage).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes at most six domains at once and continues past failures', async () => {
+    const service = new FaviconService(undefined, new Map())
+    vi.spyOn(service, 'saveCacheToStorage').mockResolvedValue(undefined)
+    let running = 0
+    let peak = 0
+    const releases: Array<() => void> = []
+    const fetchAndStoreFavicon = vi
+      .spyOn(service, 'fetchAndStoreFavicon')
+      .mockImplementation(async (url) => {
+        running += 1
+        peak = Math.max(peak, running)
+        await new Promise<void>((resolve) => releases.push(resolve))
+        running -= 1
+        if (url.includes('site-0.')) throw new Error('unexpected')
+      })
+    const urls = Array.from(
+      { length: 14 },
+      (_, index) => `https://site-${index}.test/page`,
+    )
+
+    const refresh = service.refreshFavicons(urls, Number.POSITIVE_INFINITY)
+    await Promise.resolve()
+    expect(fetchAndStoreFavicon).toHaveBeenCalledTimes(
+      FAVICON_FETCH_CONCURRENCY,
+    )
+    while (releases.length > 0) {
+      releases.shift()!()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    await refresh
+
+    expect(fetchAndStoreFavicon).toHaveBeenCalledTimes(14)
+    expect(peak).toBe(FAVICON_FETCH_CONCURRENCY)
+  })
+
+  it('keeps concurrent refreshes within one shared cap', async () => {
+    const service = new FaviconService(undefined, new Map())
+    vi.spyOn(service, 'saveCacheToStorage').mockResolvedValue(undefined)
+    let running = 0
+    let peak = 0
+    const releases: Array<() => void> = []
+    const fetchAndStoreFavicon = vi
+      .spyOn(service, 'fetchAndStoreFavicon')
+      .mockImplementation(async () => {
+        running += 1
+        peak = Math.max(peak, running)
+        await new Promise<void>((resolve) => releases.push(resolve))
+        running -= 1
+      })
+    const urls = (prefix: string) =>
+      Array.from(
+        { length: 5 },
+        (_, index) => `https://${prefix}-${index}.test/page`,
+      )
+
+    const first = service.refreshFavicons(urls('first'), 0)
+    const second = service.fetchMissingFavicons(urls('second'))
+    await Promise.resolve()
+    expect(fetchAndStoreFavicon).toHaveBeenCalledTimes(
+      FAVICON_FETCH_CONCURRENCY,
+    )
+    while (releases.length > 0) {
+      releases.shift()!()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    await Promise.all([first, second])
+
+    expect(fetchAndStoreFavicon).toHaveBeenCalledTimes(10)
+    expect(peak).toBe(FAVICON_FETCH_CONCURRENCY)
+  })
+
+  it('summarizes cached and missing web domains reactively', async () => {
+    const service = new FaviconService(
+      undefined,
+      new Map([
+        [
+          'cached.test',
+          {
+            url: 'cached.test',
+            dataUrl: 'data:image/png;base64,cached',
+            timestamp: 1,
+          },
+        ],
+      ]),
+    )
+    const urls = [
+      'https://cached.test/a',
+      'https://missing.test/a',
+      'https://missing.test/b',
+      'about:config',
+      'not a url',
+    ]
+    const summary = computed(() => service.summarizeFaviconDomains(urls))
+    expect(summary.value).toEqual({ domains: 2, missing: 1 })
+
+    await service.updateFavicon('data:image/png;base64,ZnJlc2g=', {
+      url: 'https://missing.test/a',
+    } as browser.tabs.Tab)
+
+    expect(summary.value).toEqual({ domains: 2, missing: 0 })
+    expect(service.summarizeFaviconDomains([])).toEqual({
+      domains: 0,
+      missing: 0,
+    })
   })
 
   it('chooses the lowest live tab ID consistently when one domain exposes different icons (PD-FR-05)', async () => {
@@ -635,7 +742,7 @@ describe('favicon service', () => {
         'fresh.test',
         {
           url: 'fresh.test',
-          dataUrl: 'data:image/png;base64,fresh',
+          dataUrl: 'data:image/png;base64,ZnJlc2g=',
           timestamp: 9_500,
         },
       ],
@@ -965,20 +1072,25 @@ describe('favicon service', () => {
       url: 'https://page.example/articles/1',
     } as browser.tabs.Tab)
 
+    const isolatedFetchOptions = expect.objectContaining({
+      redirect: 'follow',
+      cache: 'no-store',
+      credentials: 'omit',
+    })
     expect(fetch).toHaveBeenNthCalledWith(
       1,
       'https://cdn.example/missing.ico',
-      expect.objectContaining({ redirect: 'follow' }),
+      isolatedFetchOptions,
     )
     expect(fetch).toHaveBeenNthCalledWith(
       2,
       'https://page.example/articles/1',
-      expect.objectContaining({ redirect: 'follow' }),
+      isolatedFetchOptions,
     )
     expect(fetch).toHaveBeenNthCalledWith(
       3,
       'https://page.example/icon.svg',
-      expect.objectContaining({ redirect: 'follow' }),
+      isolatedFetchOptions,
     )
     expect(cache.get('page.example')?.dataUrl).toMatch(
       /^data:image\/svg\+xml;base64,/,

@@ -7,3 +7,37 @@ body {
   margin: 0;
   background: rgb(24, 24, 24);
 }
+
+/* Animated "..." after a busy label. Add aria-hidden="true": the busy state
+   belongs on the control, as aria-busy. The dots keep their full width and
+   are revealed one at a time, so the label does not shift. */
+.loading-dots::after {
+  display: inline-block;
+  content: '...';
+  animation: loading-dots 1.6s step-end infinite;
+}
+
+@keyframes loading-dots {
+  0% {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  25% {
+    clip-path: inset(0 66.67% 0 0);
+  }
+
+  50% {
+    clip-path: inset(0 33.33% 0 0);
+  }
+
+  75%,
+  100% {
+    clip-path: inset(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-dots::after {
+    animation: none;
+  }
+}
