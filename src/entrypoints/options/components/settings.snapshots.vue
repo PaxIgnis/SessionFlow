@@ -112,6 +112,8 @@ const loading = ref(false)
 const importFileInput = ref<HTMLInputElement>()
 const successMessage = ref('')
 const confirmation = ref<ConfirmationState>()
+// Per-visit only: reopening settings should not start with an overlay.
+const browserMaximized = ref(false)
 // A fetch can take a while, so each snapshot has its own busy state instead
 // of locking the whole page through run().
 const faviconFetches = reactive(
@@ -225,8 +227,28 @@ const reloadFaviconsOnCacheUpdate = (message: unknown): undefined => {
   return undefined
 }
 
+function toggleBrowserMaximized() {
+  browserMaximized.value = !browserMaximized.value
+}
+
+function restoreBrowserOnEscape(event: KeyboardEvent) {
+  // A confirmation dialog sits above the maximized browser; Escape belongs
+  // to it, so one key press never dismisses both.
+  if (
+    event.key !== 'Escape' ||
+    !browserMaximized.value ||
+    confirmation.value ||
+    event.defaultPrevented
+  ) {
+    return
+  }
+  event.preventDefault()
+  browserMaximized.value = false
+}
+
 onMounted(async () => {
   window.addEventListener(BACKUP_RESTORED_EVENT, refreshAfterBackupRestore)
+  window.addEventListener('keydown', restoreBrowserOnEscape)
   browser.runtime.onMessage.addListener(reloadFaviconsOnCacheUpdate)
   await Favicons.init()
   await refresh()
@@ -234,6 +256,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener(BACKUP_RESTORED_EVENT, refreshAfterBackupRestore)
+  window.removeEventListener('keydown', restoreBrowserOnEscape)
   browser.runtime.onMessage.removeListener(reloadFaviconsOnCacheUpdate)
   if (successTimer) clearTimeout(successTimer)
   if (retentionTimer) clearTimeout(retentionTimer)
@@ -873,336 +896,386 @@ function fileTimestamp(value: number) {
       >{{ i18n.t('theActiveSessionTreeIsEmptySoThereIsNothing') }}</small
     >
 
-    <div class="snapshot-browser workspace">
-      <aside class="snapshot-history">
-        <p
-          v-if="snapshots.length === 0"
-          class="snapshot-history-empty"
+    <!-- The slot keeps the browser's place in the page while it is maximized,
+         so the settings below do not jump up behind the overlay. -->
+    <div class="snapshot-browser-slot">
+      <div
+        v-if="browserMaximized"
+        class="snapshot-browser-backdrop"
+        data-testid="snapshot-browser-backdrop"
+        @click="browserMaximized = false"
+        @wheel.prevent
+      ></div>
+      <div
+        class="snapshot-browser workspace"
+        :class="{ 'is-maximized': browserMaximized }"
+        data-testid="snapshot-browser"
+      >
+        <button
+          type="button"
+          class="snapshot-browser-size-toggle"
+          data-testid="toggle-snapshot-browser-size"
+          :aria-pressed="browserMaximized"
+          :aria-label="
+            browserMaximized
+              ? i18n.t('restoreSnapshotBrowserSize')
+              : i18n.t('maximizeSnapshotBrowser')
+          "
+          :title="
+            browserMaximized
+              ? i18n.t('restoreSnapshotBrowserSize')
+              : i18n.t('maximizeSnapshotBrowser')
+          "
+          @click="toggleBrowserMaximized"
         >
-          {{ emptyHistoryMessage }}
-        </p>
-        <template
-          v-for="group in groupedSnapshots"
-          :key="group.label"
-        >
-          <h3 class="snapshot-group-label">{{ group.label }}</h3>
-          <button
-            v-for="snapshot in group.entries"
-            :key="snapshot.id"
-            type="button"
-            class="snapshot-entry"
-            :class="{
-              active: selectedSnapshotId === snapshot.id,
-              unavailable: !snapshot.available,
-            }"
-            :aria-current="selectedSnapshotId === snapshot.id"
-            :aria-label="`${formatDate(snapshot.createdAt)}, ${formatCounts(snapshot.counts)}, ${triggerLabel(snapshot.trigger)}${snapshot.protected ? i18n.t('protectedSnapshot') : ''}`"
-            @click="selectSnapshot(snapshot.id)"
+          <svg
+            viewBox="0 0 16 16"
+            aria-hidden="true"
           >
-            <span class="snapshot-entry-line">
-              <strong class="snapshot-entry-title">
-                {{ formatTime(snapshot.createdAt) }}
-                <svg
-                  v-if="snapshot.protected"
-                  class="snapshot-protected-icon"
-                  viewBox="0 0 16 16"
-                  role="img"
-                  :aria-label="i18n.t('protectedSnapshotLabel')"
-                >
-                  <title>{{ i18n.t('protectedSnapshotLabel') }}</title>
-                  <rect
-                    x="3"
-                    y="7"
-                    width="10"
-                    height="7"
-                    rx="1"
-                    fill="currentColor"
-                  />
-                  <path
-                    d="M5 7V5a3 3 0 0 1 6 0v2"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                  />
-                </svg>
-                <svg
-                  v-if="snapshot.trigger === 'import'"
-                  class="snapshot-imported-icon"
-                  viewBox="0 0 16 16"
-                  role="img"
-                  :aria-label="i18n.t('importedSnapshot')"
-                >
-                  <title>{{ i18n.t('importedSnapshot') }}</title>
-                  <path
-                    d="M8 2v7m-3-3 3 3 3-3M3 10v3h10v-3"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  />
-                </svg>
-              </strong>
-              <span class="snapshot-tab-count">{{
-                i18n.t('countTab', snapshot.counts.tabs, [
-                  formatNumber(snapshot.counts.tabs),
-                ])
-              }}</span>
-            </span>
-            <span class="snapshot-meter">
-              <span class="snapshot-track">
-                <span
-                  class="snapshot-fill"
-                  :style="{ width: snapshotBarWidth(snapshot) }"
-                ></span>
+            <path
+              v-if="browserMaximized"
+              d="M6 2v4H2M10 2v4h4M14 10h-4v4M2 10h4v4"
+            />
+            <path
+              v-else
+              d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"
+            />
+          </svg>
+        </button>
+        <aside class="snapshot-history">
+          <p
+            v-if="snapshots.length === 0"
+            class="snapshot-history-empty"
+          >
+            {{ emptyHistoryMessage }}
+          </p>
+          <template
+            v-for="group in groupedSnapshots"
+            :key="group.label"
+          >
+            <h3 class="snapshot-group-label">{{ group.label }}</h3>
+            <button
+              v-for="snapshot in group.entries"
+              :key="snapshot.id"
+              type="button"
+              class="snapshot-entry"
+              :class="{
+                active: selectedSnapshotId === snapshot.id,
+                unavailable: !snapshot.available,
+              }"
+              :aria-current="selectedSnapshotId === snapshot.id"
+              :aria-label="`${formatDate(snapshot.createdAt)}, ${formatCounts(snapshot.counts)}, ${triggerLabel(snapshot.trigger)}${snapshot.protected ? i18n.t('protectedSnapshot') : ''}`"
+              @click="selectSnapshot(snapshot.id)"
+            >
+              <span class="snapshot-entry-line">
+                <strong class="snapshot-entry-title">
+                  {{ formatTime(snapshot.createdAt) }}
+                  <svg
+                    v-if="snapshot.protected"
+                    class="snapshot-protected-icon"
+                    viewBox="0 0 16 16"
+                    role="img"
+                    :aria-label="i18n.t('protectedSnapshotLabel')"
+                  >
+                    <title>{{ i18n.t('protectedSnapshotLabel') }}</title>
+                    <rect
+                      x="3"
+                      y="7"
+                      width="10"
+                      height="7"
+                      rx="1"
+                      fill="currentColor"
+                    />
+                    <path
+                      d="M5 7V5a3 3 0 0 1 6 0v2"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                    />
+                  </svg>
+                  <svg
+                    v-if="snapshot.trigger === 'import'"
+                    class="snapshot-imported-icon"
+                    viewBox="0 0 16 16"
+                    role="img"
+                    :aria-label="i18n.t('importedSnapshot')"
+                  >
+                    <title>{{ i18n.t('importedSnapshot') }}</title>
+                    <path
+                      d="M8 2v7m-3-3 3 3 3-3M3 10v3h10v-3"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </strong>
+                <span class="snapshot-tab-count">{{
+                  i18n.t('countTab', snapshot.counts.tabs, [
+                    formatNumber(snapshot.counts.tabs),
+                  ])
+                }}</span>
               </span>
-              <span class="snapshot-delta">{{ snapshotDelta(snapshot) }}</span>
-            </span>
-            <span
-              v-if="!snapshot.available"
-              class="snapshot-unavailable-tag"
-              >{{ i18n.t('unavailable') }}</span
-            >
-          </button>
-        </template>
-      </aside>
-      <main class="snapshot-preview">
-        <template v-if="selectedRecord">
-          <header class="snapshot-detail-head">
-            <h3>{{ formatDate(selectedRecord.metadata.createdAt) }}</h3>
-            <p
-              v-if="selectedRecord.metadata.importSummary"
-              class="snapshot-detail-meta"
-              data-testid="snapshot-import-source"
-            >
-              {{
-                i18n.t('importedFrom', [
-                  SESSION_SNAPSHOT_IMPORT_SOURCE_LABELS[
-                    selectedRecord.metadata.importSummary.source
-                  ],
-                ])
-              }}
-              <template
-                v-if="
-                  selectedRecord.metadata.importSummary.sourceCreatedAt !==
-                  undefined
-                "
+              <span class="snapshot-meter">
+                <span class="snapshot-track">
+                  <span
+                    class="snapshot-fill"
+                    :style="{ width: snapshotBarWidth(snapshot) }"
+                  ></span>
+                </span>
+                <span class="snapshot-delta">{{
+                  snapshotDelta(snapshot)
+                }}</span>
+              </span>
+              <span
+                v-if="!snapshot.available"
+                class="snapshot-unavailable-tag"
+                >{{ i18n.t('unavailable') }}</span
               >
-                ·
+            </button>
+          </template>
+        </aside>
+        <main class="snapshot-preview">
+          <template v-if="selectedRecord">
+            <header class="snapshot-detail-head">
+              <h3>{{ formatDate(selectedRecord.metadata.createdAt) }}</h3>
+              <p
+                v-if="selectedRecord.metadata.importSummary"
+                class="snapshot-detail-meta"
+                data-testid="snapshot-import-source"
+              >
                 {{
-                  i18n.t('sourceSaved', [
-                    formatDate(
-                      selectedRecord.metadata.importSummary.sourceCreatedAt,
-                    ),
+                  i18n.t('importedFrom', [
+                    SESSION_SNAPSHOT_IMPORT_SOURCE_LABELS[
+                      selectedRecord.metadata.importSummary.source
+                    ],
                   ])
                 }}
-              </template>
-            </p>
-            <p class="snapshot-detail-meta">
-              {{ triggerLabel(selectedRecord.metadata.trigger) }} ·
-              {{ formatBytes(selectedRecord.metadata.sizeBytes)
-              }}<template
-                v-if="selectedRecord.metadata.containsPrivateWindows"
-                >{{ i18n.t('includesPrivateWindows') }}</template
-              ><template v-if="selectedRecord.metadata.protected">{{
-                i18n.t('protected')
-              }}</template>
-            </p>
-            <div class="snapshot-stats">
-              <div
-                v-for="stat in [
-                  [i18n.t('windows'), selectedRecord.metadata.counts.windows],
-                  [i18n.t('tabsLabel'), selectedRecord.metadata.counts.tabs],
-                  [i18n.t('notes'), selectedRecord.metadata.counts.notes],
-                  [
-                    i18n.t('separators'),
-                    selectedRecord.metadata.counts.separators,
-                  ],
-                ]"
-                :key="stat[0]"
-                class="snapshot-stat"
-              >
-                <strong>{{ formatNumber(Number(stat[1])) }}</strong>
-                <span>{{ stat[0] }}</span>
+                <template
+                  v-if="
+                    selectedRecord.metadata.importSummary.sourceCreatedAt !==
+                    undefined
+                  "
+                >
+                  ·
+                  {{
+                    i18n.t('sourceSaved', [
+                      formatDate(
+                        selectedRecord.metadata.importSummary.sourceCreatedAt,
+                      ),
+                    ])
+                  }}
+                </template>
+              </p>
+              <p class="snapshot-detail-meta">
+                {{ triggerLabel(selectedRecord.metadata.trigger) }} ·
+                {{ formatBytes(selectedRecord.metadata.sizeBytes)
+                }}<template
+                  v-if="selectedRecord.metadata.containsPrivateWindows"
+                  >{{ i18n.t('includesPrivateWindows') }}</template
+                ><template v-if="selectedRecord.metadata.protected">{{
+                  i18n.t('protected')
+                }}</template>
+              </p>
+              <div class="snapshot-stats">
+                <div
+                  v-for="stat in [
+                    [i18n.t('windows'), selectedRecord.metadata.counts.windows],
+                    [i18n.t('tabsLabel'), selectedRecord.metadata.counts.tabs],
+                    [i18n.t('notes'), selectedRecord.metadata.counts.notes],
+                    [
+                      i18n.t('separators'),
+                      selectedRecord.metadata.counts.separators,
+                    ],
+                  ]"
+                  :key="stat[0]"
+                  class="snapshot-stat"
+                >
+                  <strong>{{ formatNumber(Number(stat[1])) }}</strong>
+                  <span>{{ stat[0] }}</span>
+                </div>
               </div>
+              <details
+                v-if="selectedRecord.metadata.importSummary?.warnings.length"
+                class="snapshot-import-warnings"
+                data-testid="snapshot-import-warnings"
+              >
+                <summary>
+                  {{
+                    i18n.t('importConversionDetails', [
+                      formatNumber(
+                        selectedRecord.metadata.importSummary.warnings.length,
+                      ),
+                    ])
+                  }}
+                </summary>
+                <ul>
+                  <li
+                    v-for="warning in selectedRecord.metadata.importSummary
+                      .warnings"
+                    :key="warning.code"
+                  >
+                    {{
+                      localizedImportWarning(
+                        selectedRecord.metadata.importSummary!.source,
+                        warning,
+                      )
+                    }}
+                    ({{ formatNumber(warning.count) }})
+                  </li>
+                </ul>
+              </details>
+            </header>
+            <div class="snapshot-tree-scroll">
+              <SnapshotTree
+                :payload="selectedRecord.payload"
+                :favicon-service="Favicons"
+                @selection-change="selectedUids = $event"
+              />
             </div>
-            <details
-              v-if="selectedRecord.metadata.importSummary?.warnings.length"
-              class="snapshot-import-warnings"
-              data-testid="snapshot-import-warnings"
-            >
-              <summary>
-                {{
-                  i18n.t('importConversionDetails', [
-                    formatNumber(
-                      selectedRecord.metadata.importSummary.warnings.length,
-                    ),
-                  ])
-                }}
-              </summary>
-              <ul>
-                <li
-                  v-for="warning in selectedRecord.metadata.importSummary
-                    .warnings"
-                  :key="warning.code"
+            <footer class="snapshot-preview-toolbar snapshot-detail-footer">
+              <!-- Actions that read the snapshot's contents. -->
+              <span class="snapshot-selected-actions">
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  @click="restoreSelectedSnapshot"
+                >
+                  {{ restoreLabel }}
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  @click="exportSnapshot(false)"
+                >
+                  {{ i18n.t('saveAsJSON') }}
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  @click="exportSnapshot(true)"
+                >
+                  {{ i18n.t('copyJSON') }}
+                </button>
+              </span>
+              <!-- Actions that govern whether the snapshot continues to exist. -->
+              <span class="snapshot-record-actions">
+                <button
+                  type="button"
+                  class="btn"
+                  @click="toggleProtected(selectedRecord.metadata)"
                 >
                   {{
-                    localizedImportWarning(
-                      selectedRecord.metadata.importSummary!.source,
-                      warning,
-                    )
+                    selectedRecord.metadata.protected
+                      ? i18n.t('unprotect')
+                      : i18n.t('protect')
                   }}
-                  ({{ formatNumber(warning.count) }})
-                </li>
-              </ul>
-            </details>
-          </header>
-          <div class="snapshot-tree-scroll">
-            <SnapshotTree
-              :payload="selectedRecord.payload"
-              :favicon-service="Favicons"
-              @selection-change="selectedUids = $event"
-            />
-          </div>
-          <footer class="snapshot-preview-toolbar snapshot-detail-footer">
-            <!-- Actions that read the snapshot's contents. -->
-            <span class="snapshot-selected-actions">
-              <button
-                type="button"
-                class="btn btn-primary"
-                @click="restoreSelectedSnapshot"
+                </button>
+                <button
+                  type="button"
+                  class="btn-quiet-danger"
+                  @click="deleteSnapshot(selectedRecord.metadata)"
+                >
+                  {{ i18n.t('deleteThisSnapshot') }}
+                </button>
+              </span>
+              <!-- Favicons for the snapshot's sites, on a line of their own. -->
+              <div
+                class="snapshot-favicons"
+                data-testid="snapshot-favicons"
               >
-                {{ restoreLabel }}
-              </button>
-              <button
-                type="button"
-                class="btn"
-                @click="exportSnapshot(false)"
-              >
-                {{ i18n.t('saveAsJSON') }}
-              </button>
-              <button
-                type="button"
-                class="btn"
-                @click="exportSnapshot(true)"
-              >
-                {{ i18n.t('copyJSON') }}
-              </button>
-            </span>
-            <!-- Actions that govern whether the snapshot continues to exist. -->
-            <span class="snapshot-record-actions">
-              <button
-                type="button"
-                class="btn"
-                @click="toggleProtected(selectedRecord.metadata)"
-              >
+                <span
+                  class="snapshot-favicons-status"
+                  data-testid="snapshot-favicons-status"
+                  >{{
+                    snapshotFaviconSummary.domains === 0
+                      ? i18n.t('snapshotHasNoWebsites')
+                      : i18n.t('snapshotFaviconsMissing', [
+                          formatNumber(snapshotFaviconSummary.missing),
+                          formatNumber(snapshotFaviconSummary.domains),
+                        ])
+                  }}</span
+                >
+                <span class="snapshot-favicons-actions">
+                  <button
+                    type="button"
+                    class="btn"
+                    data-testid="snapshot-fetch-missing-favicons"
+                    :disabled="
+                      fetchingFavicons !== undefined ||
+                      snapshotFaviconSummary.missing === 0
+                    "
+                    :aria-busy="fetchingFavicons === 'missing'"
+                    @click="fetchSnapshotFavicons('missing')"
+                  >
+                    <template v-if="fetchingFavicons === 'missing'"
+                      >{{ i18n.t('fetchingFavicons')
+                      }}<span
+                        class="loading-dots"
+                        aria-hidden="true"
+                      ></span
+                    ></template>
+                    <template v-else>{{
+                      i18n.t('fetchMissingFavicons')
+                    }}</template>
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    data-testid="snapshot-refresh-all-favicons"
+                    :disabled="
+                      fetchingFavicons !== undefined ||
+                      snapshotFaviconSummary.domains === 0
+                    "
+                    :aria-busy="fetchingFavicons === 'all'"
+                    @click="fetchSnapshotFavicons('all')"
+                  >
+                    <template v-if="fetchingFavicons === 'all'"
+                      >{{ i18n.t('fetchingFavicons')
+                      }}<span
+                        class="loading-dots"
+                        aria-hidden="true"
+                      ></span
+                    ></template>
+                    <template v-else>{{
+                      i18n.t('refreshAllFavicons')
+                    }}</template>
+                  </button>
+                </span>
+              </div>
+            </footer>
+          </template>
+          <div
+            v-else-if="selectedMetadata && !selectedMetadata.available"
+            class="snapshot-detail-empty unavailable-detail"
+          >
+            <div>
+              <h3>{{ i18n.t('snapshotUnavailable') }}</h3>
+              <p>
                 {{
-                  selectedRecord.metadata.protected
-                    ? i18n.t('unprotect')
-                    : i18n.t('protect')
+                  i18n.t('snapshotUnavailableDetails', [
+                    formatBytes(selectedMetadata.sizeBytes),
+                  ])
                 }}
-              </button>
+              </p>
               <button
                 type="button"
                 class="btn-quiet-danger"
-                @click="deleteSnapshot(selectedRecord.metadata)"
+                @click="deleteSnapshot(selectedMetadata)"
               >
                 {{ i18n.t('deleteThisSnapshot') }}
               </button>
-            </span>
-            <!-- Favicons for the snapshot's sites, on a line of their own. -->
-            <div
-              class="snapshot-favicons"
-              data-testid="snapshot-favicons"
-            >
-              <span
-                class="snapshot-favicons-status"
-                data-testid="snapshot-favicons-status"
-                >{{
-                  snapshotFaviconSummary.domains === 0
-                    ? i18n.t('snapshotHasNoWebsites')
-                    : i18n.t('snapshotFaviconsMissing', [
-                        formatNumber(snapshotFaviconSummary.missing),
-                        formatNumber(snapshotFaviconSummary.domains),
-                      ])
-                }}</span
-              >
-              <span class="snapshot-favicons-actions">
-                <button
-                  type="button"
-                  class="btn"
-                  data-testid="snapshot-fetch-missing-favicons"
-                  :disabled="
-                    fetchingFavicons !== undefined ||
-                    snapshotFaviconSummary.missing === 0
-                  "
-                  :aria-busy="fetchingFavicons === 'missing'"
-                  @click="fetchSnapshotFavicons('missing')"
-                >
-                  <template v-if="fetchingFavicons === 'missing'"
-                    >{{ i18n.t('fetchingFavicons')
-                    }}<span
-                      class="loading-dots"
-                      aria-hidden="true"
-                    ></span
-                  ></template>
-                  <template v-else>{{
-                    i18n.t('fetchMissingFavicons')
-                  }}</template>
-                </button>
-                <button
-                  type="button"
-                  class="btn"
-                  data-testid="snapshot-refresh-all-favicons"
-                  :disabled="
-                    fetchingFavicons !== undefined ||
-                    snapshotFaviconSummary.domains === 0
-                  "
-                  :aria-busy="fetchingFavicons === 'all'"
-                  @click="fetchSnapshotFavicons('all')"
-                >
-                  <template v-if="fetchingFavicons === 'all'"
-                    >{{ i18n.t('fetchingFavicons')
-                    }}<span
-                      class="loading-dots"
-                      aria-hidden="true"
-                    ></span
-                  ></template>
-                  <template v-else>{{ i18n.t('refreshAllFavicons') }}</template>
-                </button>
-              </span>
             </div>
-          </footer>
-        </template>
-        <div
-          v-else-if="selectedMetadata && !selectedMetadata.available"
-          class="snapshot-detail-empty unavailable-detail"
-        >
-          <div>
-            <h3>{{ i18n.t('snapshotUnavailable') }}</h3>
-            <p>
-              {{
-                i18n.t('snapshotUnavailableDetails', [
-                  formatBytes(selectedMetadata.sizeBytes),
-                ])
-              }}
-            </p>
-            <button
-              type="button"
-              class="btn-quiet-danger"
-              @click="deleteSnapshot(selectedMetadata)"
-            >
-              {{ i18n.t('deleteThisSnapshot') }}
-            </button>
           </div>
-        </div>
-        <div
-          v-else
-          class="snapshot-detail-empty"
-        >
-          {{ i18n.t('pickASnapshotToSeeWhatItContains') }}
-        </div>
-      </main>
+          <div
+            v-else
+            class="snapshot-detail-empty"
+          >
+            {{ i18n.t('pickASnapshotToSeeWhatItContains') }}
+          </div>
+        </main>
+      </div>
     </div>
     <div
       v-if="successMessage"
@@ -1291,16 +1364,82 @@ function fileTimestamp(value: number) {
   text-underline-offset: 3px;
 }
 
+.snapshot-browser-slot {
+  min-width: 0;
+  height: 528px;
+}
+
 .snapshot-browser {
+  position: relative;
   display: grid;
   grid-template-columns: 288px minmax(0, 1fr);
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  height: 528px;
+  height: 100%;
   overflow: hidden;
   border: 1px solid var(--options-hairline-strong);
   border-radius: 10px;
+}
+
+/* Below the confirmation modals (1000) and the success toast (1100), so
+   both still show over the maximized browser. */
+.snapshot-browser-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 899;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.snapshot-browser.is-maximized {
+  position: fixed;
+  inset: 24px;
+  z-index: 900;
+  width: auto;
+  max-width: none;
+  height: auto;
+  grid-template-columns: 340px minmax(0, 1fr);
+  background: var(--background-color-primary);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+
+.snapshot-browser.is-maximized .snapshot-history,
+.snapshot-browser.is-maximized .snapshot-tree-scroll {
+  overscroll-behavior: contain;
+}
+
+.snapshot-browser-size-toggle {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--options-text-muted);
+  cursor: pointer;
+}
+
+.snapshot-browser-size-toggle:hover {
+  border-color: var(--options-hairline-strong);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--header-text-color);
+}
+
+.snapshot-browser-size-toggle svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .snapshot-history {
@@ -1467,7 +1606,8 @@ function fileTimestamp(value: number) {
 }
 
 .snapshot-detail-head {
-  padding: 16px 20px 14px;
+  /* Right padding clears the maximize toggle in the browser's corner. */
+  padding: 16px 52px 14px 20px;
   border-bottom: 1px solid var(--options-hairline);
 }
 
