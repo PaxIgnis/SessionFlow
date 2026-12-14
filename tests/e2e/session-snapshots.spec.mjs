@@ -579,6 +579,80 @@ describe('session snapshot workflows', () => {
     }
   })
 
+  it('maximizes the snapshot browser over the page and restores it without losing the selection', async () => {
+    const options = await openOptionsPage()
+    try {
+      await sendSnapshotRequest({ action: 'clearSessionSnapshots' })
+      await browser.refresh()
+      await options.page.expectLoaded()
+      await options.page.selectSection('settings_snapshots')
+
+      await (await $('[data-testid="create-snapshot"]')).click()
+      const snapshotEntry = await $('.snapshot-entry')
+      await browser.waitUntil(() => snapshotEntry.isDisplayed(), {
+        timeout: 15_000,
+        timeoutMsg: 'Expected the manual snapshot to appear.',
+      })
+      await snapshotEntry.click()
+      await expect($('.snapshot-detail-head')).toBeDisplayed()
+
+      const frame = await $('[data-testid="snapshot-browser"]')
+      const toggle = await $('[data-testid="toggle-snapshot-browser-size"]')
+      const inlineSize = await frame.getSize()
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+
+      await toggle.click()
+      await expect(frame).toHaveElementClass('is-maximized')
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+      const viewport = await browser.execute(() => ({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      }))
+      const maximizedSize = await frame.getSize()
+      expect(maximizedSize.height).toBeGreaterThan(inlineSize.height)
+      expect(maximizedSize.width).toBeGreaterThan(inlineSize.width)
+      expect(maximizedSize.width).toBeLessThanOrEqual(viewport.width)
+      expect(maximizedSize.height).toBeLessThanOrEqual(viewport.height)
+      await expect($('.snapshot-entry.active')).toBeExisting()
+
+      // A confirmation opened from the maximized browser stacks above it,
+      // and Escape while it is open leaves the browser maximized.
+      await (await $('button=Delete this snapshot')).click()
+      const dialog = await $('[role="dialog"]')
+      await expect(dialog).toBeDisplayed()
+      await browser.keys('Escape')
+      await expect(frame).toHaveElementClass('is-maximized')
+      await (await dialog.$('button=Cancel')).click()
+      await expect(dialog).not.toBeExisting()
+
+      await browser.keys('Escape')
+      await expect(frame).not.toHaveElementClass('is-maximized')
+      await expect(
+        $('[data-testid="snapshot-browser-backdrop"]'),
+      ).not.toBeExisting()
+      await expect($('.snapshot-entry.active')).toBeExisting()
+      expect((await frame.getSize()).height).toBe(inlineSize.height)
+
+      // Clicking the dimmed page around the browser also restores it.
+      await toggle.click()
+      const backdrop = await $('[data-testid="snapshot-browser-backdrop"]')
+      await expect(backdrop).toBeDisplayed()
+      const backdropSize = await backdrop.getSize()
+      await backdrop.click({
+        x: -Math.floor(backdropSize.width / 2) + 8,
+        y: -Math.floor(backdropSize.height / 2) + 8,
+      })
+      await expect(frame).not.toHaveElementClass('is-maximized')
+
+      await toggle.click()
+      await toggle.click()
+      await expect(frame).not.toHaveElementClass('is-maximized')
+    } finally {
+      await sendSnapshotRequest({ action: 'clearSessionSnapshots' })
+      await closeOptionsPage(options.optionsHandle, options.originalHandle)
+    }
+  })
+
   it('opens a restored window past tabs Firefox refuses and leaves them saved', async () => {
     const BLOB_FIRST = 'blob:https://first.example.test/'
     const BLOB_LATER = 'blob:https://later.example.test/'
