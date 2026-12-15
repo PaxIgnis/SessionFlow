@@ -1,21 +1,21 @@
 <script lang="ts" setup>
 import { PROJECT_LINKS } from '@/defaults/project-links'
 import { i18n } from '@/services/i18n'
-import '@/styles/variables.css'
 import { findActiveSettingsSection } from '@/services/settings-actions'
+import '@/styles/variables.css'
 import { onMounted, onUnmounted, ref } from 'vue'
+import SettingsBackup from './components/settings.backup.vue'
+import SettingsContainers from './components/settings.containers.vue'
+import SettingsContextMenu from './components/settings.context-menu.vue'
 import SettingsDragAndDrop from './components/settings.drag-and-drop.vue'
 import Favicons from './components/settings.favicons.vue'
 import SettingsGeneral from './components/settings.general.vue'
-import SettingsContextMenu from './components/settings.context-menu.vue'
-import SettingsContainers from './components/settings.containers.vue'
-import SettingsTabs from './components/settings.tabs.vue'
-import SettingsTabGroups from './components/settings.tab-groups.vue'
-import SettingsWindows from './components/settings.windows.vue'
+import SettingsKeyboard from './components/settings.keyboard.vue'
 import SettingsSnapshots from './components/settings.snapshots.vue'
 import SettingsStorage from './components/settings.storage.vue'
-import SettingsBackup from './components/settings.backup.vue'
-import SettingsKeyboard from './components/settings.keyboard.vue'
+import SettingsTabGroups from './components/settings.tab-groups.vue'
+import SettingsTabs from './components/settings.tabs.vue'
+import SettingsWindows from './components/settings.windows.vue'
 
 const sections = [
   { id: 'settings_general', level: 0, label: i18n.t('general') },
@@ -51,7 +51,18 @@ const scrollToSection = async (sectionId: string) => {
 
   isScrolling.value = true
   activeSection.value = sectionId
-  targetSection.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  // Scroll only the content panel
+  const panel = contentPanel.value
+  if (panel) {
+    const marginTop =
+      parseFloat(getComputedStyle(targetSection).scrollMarginTop) || 0
+    const top =
+      panel.scrollTop +
+      targetSection.getBoundingClientRect().top -
+      panel.getBoundingClientRect().top -
+      marginTop
+    panel.scrollTo({ top, behavior: 'smooth' })
+  }
 
   // Set new timeout and store its ID
   scrollTimeout.value = window.setTimeout(() => {
