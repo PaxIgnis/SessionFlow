@@ -1,6 +1,6 @@
 import { expect, vi } from 'vitest'
 import type { SessionTreeMessage } from '@/types/messages'
-import type { Window } from '@/types/session-tree'
+import type { State, Tab, Window } from '@/types/session-tree'
 import { TreeItemType } from '@/types/session-tree'
 import { installFakeBrowser } from './fake-browser'
 
@@ -11,6 +11,7 @@ export async function loadBackgroundHandlers() {
   const setupBrowserActionMenu = vi.fn()
   const updateBadge = vi.fn()
   const initializeSessionTreePort = vi.fn()
+  const emitTreeDelta = vi.fn()
   const clearSelection = vi.fn()
   const initializeFavicons = vi.fn().mockResolvedValue(undefined)
   const updateFavicon = vi.fn().mockResolvedValue(undefined)
@@ -153,6 +154,7 @@ export async function loadBackgroundHandlers() {
     },
   }))
   vi.doMock('@/services/runtime-port-service', () => ({
+    emitTreeDelta,
     initializeSessionTreePort,
   }))
   vi.doMock('@/services/background-session-restore', () => ({
@@ -183,6 +185,65 @@ export async function loadBackgroundHandlers() {
     fakeBrowser,
     settings: handlerSettings,
     initializeListeners,
+    /**
+     * Makes the mocked Tree.addTab and Tree.removeTab insert into and remove
+     * from the windows in Items, so tests can read the resulting tab order.
+     */
+    applyTabMutationsToItems(): void {
+      const findItemWindow = (windowUid: UID) =>
+        (Items as Window[]).find(
+          (item) => item.type === TreeItemType.WINDOW && item.uid === windowUid,
+        )
+      treeMethods.addTab.mockImplementation(
+        (
+          active: boolean,
+          windowUid: UID,
+          tabId: number,
+          _selected: boolean,
+          state: State,
+          title: string,
+          url: string,
+          pinned: boolean,
+          index?: number,
+          parentUid?: UID,
+          tabUid?: UID,
+        ) => {
+          const window = findItemWindow(windowUid)
+          if (!window) return undefined
+          const uid = tabUid ?? (`tab-${tabId}` as UID)
+          const tab: Tab = {
+            type: TreeItemType.TAB,
+            uid,
+            id: tabId,
+            active,
+            selected: false,
+            state,
+            title,
+            url,
+            windowUid,
+            indentLevel: 1,
+            pinned,
+            parentUid,
+          }
+          window.children.splice(index ?? window.children.length, 0, tab)
+          tabsByUid.set(uid, tab)
+          return uid
+        },
+      )
+      treeMethods.removeTab.mockImplementation((uid: UID) => {
+        const window = (Items as Window[]).find(
+          (item) =>
+            item.type === TreeItemType.WINDOW &&
+            item.children.some((child) => child.uid === uid),
+        )
+        if (!window) return
+        window.children.splice(
+          window.children.findIndex((child) => child.uid === uid),
+          1,
+        )
+        tabsByUid.delete(uid)
+      })
+    },
     setBrowserTabs(windowId: number, tabs: browser.tabs.Tab[]): void {
       browserTabsByWindow.set(windowId, tabs)
     },
@@ -200,6 +261,7 @@ export async function loadBackgroundHandlers() {
       isNewTabExtensionGenerated,
       isNewWindowExtensionGenerated,
       isTabRelocating,
+      emitTreeDelta,
       initializeSessionTreePort,
       initializeFavicons,
       openSessionTree,

@@ -25,10 +25,11 @@ describe('background browser-event move ordering', () => {
     vi.doUnmock('@/services/selection')
   })
 
-  it('lets only the newest overlapping move reconcile a window (EV-15)', async () => {
-    const { fakeBrowser, initializeListeners, mocks } =
-      await loadBackgroundHandlers()
-    mocks.Items.push(treeWindow([treeTab(10), treeTab(11), treeTab(12)]))
+  it('reconciles every tab of overlapping moves to Firefox order (EV-15)', async () => {
+    const harness = await loadBackgroundHandlers()
+    const { fakeBrowser, initializeListeners, mocks } = harness
+    const window = treeWindow([treeTab(10), treeTab(11), treeTab(12)])
+    mocks.Items.push(window)
     const firstQuery = deferred<browser.tabs.Tab[]>()
     const secondQuery = deferred<browser.tabs.Tab[]>()
     const thirdQuery = deferred<browser.tabs.Tab[]>()
@@ -71,10 +72,147 @@ describe('background browser-event move ordering', () => {
     ])
     await firstMove
 
-    expect(mocks.removeTab).toHaveBeenCalledOnce()
-    expect(mocks.addTab).toHaveBeenCalledOnce()
+    expect(childIds(window)).toEqual([11, 12, 10])
     expect(mocks.recomputeSessionTree).toHaveBeenCalledOnce()
-    expect(mocks.removeTab).toHaveBeenCalledWith('tab-12')
+    expect(mocks.emitTreeDelta).toHaveBeenCalledOnce()
+    expect(mocks.emitTreeDelta).toHaveBeenCalledWith({
+      op: 'windowUpdated',
+      window: expect.objectContaining({ uid: 'window-20' }),
+    })
+  })
+
+  it('keeps saved tabs, notes, separators and pinned tabs in place when several tabs move', async () => {
+    const harness = await loadBackgroundHandlers()
+    const { fakeBrowser, initializeListeners, mocks } = harness
+    const window = treeWindow([
+      treeTab(1, { pinned: true }),
+      treeTab(2, { pinned: true }),
+      treeTab(10),
+      treeNote('note'),
+      treeTab(90, { state: State.SAVED }),
+      treeSeparator('separator'),
+      treeTab(11),
+      treeTab(12),
+      treeTab(13),
+    ])
+    mocks.Items.push(window)
+    harness.setBrowserTabs(20, [
+      browserTab(2, 0, { pinned: true }),
+      browserTab(1, 1, { pinned: true }),
+      browserTab(10, 2),
+      browserTab(12, 3),
+      browserTab(13, 4),
+      browserTab(11, 5),
+    ])
+    initializeListeners()
+
+    await Promise.all([
+      fakeBrowser.tabs.onMoved.emitAsync(2, {
+        windowId: 20,
+        fromIndex: 1,
+        toIndex: 0,
+      }),
+      fakeBrowser.tabs.onMoved.emitAsync(12, {
+        windowId: 20,
+        fromIndex: 4,
+        toIndex: 3,
+      }),
+      fakeBrowser.tabs.onMoved.emitAsync(13, {
+        windowId: 20,
+        fromIndex: 5,
+        toIndex: 4,
+      }),
+    ])
+
+    expect(window.children.map((child) => child.uid)).toEqual([
+      'tab-2',
+      'tab-1',
+      'tab-10',
+      'note',
+      'tab-90',
+      'separator',
+      'tab-12',
+      'tab-13',
+      'tab-11',
+    ])
+    expect(mocks.addTab).not.toHaveBeenCalled()
+    expect(mocks.removeTab).not.toHaveBeenCalled()
+    expect(mocks.updateNote).not.toHaveBeenCalled()
+    expect(mocks.updateSeparator).not.toHaveBeenCalled()
+    expect(mocks.recomputeSessionTree).toHaveBeenCalledOnce()
+    expect(mocks.emitTreeDelta).toHaveBeenCalledOnce()
+  })
+
+  it('keeps parents valid when several child tabs move out of their parent', async () => {
+    const harness = await loadBackgroundHandlers()
+    const { fakeBrowser, initializeListeners, mocks } = harness
+    const window = treeWindow([
+      treeTab(10, { isParent: true }),
+      treeTab(11, { parentUid: 'tab-10' as UID, indentLevel: 2 }),
+      treeTab(12, { parentUid: 'tab-10' as UID, indentLevel: 2 }),
+      treeTab(13),
+    ])
+    mocks.Items.push(window)
+    harness.setBrowserTabs(20, [
+      browserTab(10, 0),
+      browserTab(13, 1),
+      browserTab(11, 2),
+      browserTab(12, 3),
+    ])
+    initializeListeners()
+
+    await Promise.all([
+      fakeBrowser.tabs.onMoved.emitAsync(11, {
+        windowId: 20,
+        fromIndex: 1,
+        toIndex: 3,
+      }),
+      fakeBrowser.tabs.onMoved.emitAsync(12, {
+        windowId: 20,
+        fromIndex: 1,
+        toIndex: 3,
+      }),
+    ])
+
+    expect(childIds(window)).toEqual([10, 13, 11, 12])
+    const [parent, , firstMoved, secondMoved] = window.children as Tab[]
+    expect(firstMoved.parentUid).toBeUndefined()
+    expect(secondMoved.parentUid).toBeUndefined()
+    expect(parent.isParent).toBe(false)
+    expect(mocks.emitTreeDelta).toHaveBeenCalledOnce()
+  })
+
+  it('moves a parent tab into another subtree without creating a parent cycle', async () => {
+    const harness = await loadBackgroundHandlers()
+    const { fakeBrowser, initializeListeners, mocks } = harness
+    const window = treeWindow([
+      treeTab(10, { isParent: true }),
+      treeTab(11, { parentUid: 'tab-10' as UID, indentLevel: 2 }),
+      treeTab(12, { isParent: true }),
+      treeTab(13, { parentUid: 'tab-12' as UID, indentLevel: 2 }),
+    ])
+    mocks.Items.push(window)
+    harness.setBrowserTabs(20, [
+      browserTab(11, 0),
+      browserTab(12, 1),
+      browserTab(10, 2),
+      browserTab(13, 3),
+    ])
+    initializeListeners()
+
+    await fakeBrowser.tabs.onMoved.emitAsync(10, {
+      windowId: 20,
+      fromIndex: 0,
+      toIndex: 2,
+    })
+
+    expect(childIds(window)).toEqual([11, 12, 10, 13])
+    const [promotedChild, newParent, moved, sibling] = window.children as Tab[]
+    expect(promotedChild.parentUid).toBeUndefined()
+    expect(moved.parentUid).toBe('tab-12')
+    expect(sibling.parentUid).toBe('tab-12')
+    expect(newParent.isParent).toBe(true)
+    expect(moved.isParent).toBe(false)
   })
 
   it('moves a tab across a collapsed hierarchy without rewriting notes or separators (EV-13)', async () => {
@@ -115,9 +253,14 @@ describe('background browser-event move ordering', () => {
       toIndex: 0,
     })
 
-    expect(mocks.removeTab).toHaveBeenCalledWith('tab-11')
-    expect(mocks.addTab.mock.calls[0]?.[8]).toBe(0)
-    expect(mocks.addTab.mock.calls[0]?.[10]).toBe('tab-11')
+    expect(mocks.Items[0]).toMatchObject({
+      children: [
+        { uid: 'tab-11', parentUid: undefined },
+        { uid: 'tab-10' },
+        { uid: 'note-child', parentUid: 'tab-10' },
+        { uid: 'separator-child', parentUid: 'tab-10' },
+      ],
+    })
     expect(mocks.updateNote).not.toHaveBeenCalled()
     expect(mocks.updateSeparator).not.toHaveBeenCalled()
     expect(mocks.recomputeSessionTree).toHaveBeenCalledOnce()
@@ -208,9 +351,11 @@ describe('background browser-event move ordering', () => {
 
       expect(mocks.tabGroupMoved).toHaveBeenCalledOnce()
       expect(mocks.tabGroupMoved).toHaveBeenCalledWith(group)
-      expect(mocks.removeTab).toHaveBeenCalledOnce()
-      expect(mocks.addTab).toHaveBeenCalledOnce()
+      expect(childIds(mocks.Items[0] as { children: WindowChild[] })).toEqual([
+        11, 10,
+      ])
       expect(mocks.recomputeSessionTree).toHaveBeenCalledOnce()
+      expect(mocks.emitTreeDelta).toHaveBeenCalledOnce()
     },
   )
 })
@@ -245,7 +390,38 @@ function treeWindow(children: WindowChild[]) {
   }
 }
 
-function browserTab(id: number, index: number): browser.tabs.Tab {
+function treeNote(uid: string): WindowChild {
+  return {
+    type: TreeItemType.NOTE,
+    uid: uid as UID,
+    windowUid: 'window-20' as UID,
+    selected: false,
+    indentLevel: 1,
+    text: 'Note',
+  }
+}
+
+function treeSeparator(uid: string): WindowChild {
+  return {
+    type: TreeItemType.SEPARATOR,
+    uid: uid as UID,
+    windowUid: 'window-20' as UID,
+    selected: false,
+    indentLevel: 1,
+  }
+}
+
+function childIds(window: { children: WindowChild[] }): number[] {
+  return window.children.flatMap((child) =>
+    child.type === TreeItemType.TAB ? [child.id] : [],
+  )
+}
+
+function browserTab(
+  id: number,
+  index: number,
+  overrides: Partial<browser.tabs.Tab> = {},
+): browser.tabs.Tab {
   return {
     id,
     windowId: 20,
@@ -255,5 +431,6 @@ function browserTab(id: number, index: number): browser.tabs.Tab {
     pinned: false,
     title: `Tab ${id}`,
     url: `https://example.test/${id}`,
+    ...overrides,
   } as browser.tabs.Tab
 }

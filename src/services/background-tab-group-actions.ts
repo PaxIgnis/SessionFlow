@@ -1,5 +1,9 @@
 import { Tree } from '@/services/background-tree'
-import { emitTreeDelta } from '@/services/runtime-port-service'
+import {
+  isLiveTab,
+  publishWindowOrder,
+  refreshParentFlags,
+} from '@/services/background-window-tab-order'
 import { Settings } from '@/services/settings'
 import * as Utils from '@/services/utils'
 import {
@@ -56,10 +60,6 @@ function findTreeTabByBrowserId(
   return matches.find(
     (tab) => Tree.windowsByUid.get(tab.windowUid)?.id === windowId,
   )
-}
-
-function isLiveTab(tab: Tab): boolean {
-  return tab.state === State.OPEN || tab.state === State.DISCARDED
 }
 
 function toMetadata(
@@ -265,29 +265,9 @@ export async function syncBrowserWindowTabOrder(
     }
   }
 
-  for (const parentUid of affectedParentUids) {
-    const parent =
-      Tree.tabsByUid.get(parentUid) ?? Tree.notesByUid.get(parentUid)
-    if (!parent) continue
-
-    const isParent = Tree.hasChildrenInContainer(parent, window.children)
-    if (parent.isParent === isParent) continue
-
-    hierarchyChanged = true
-    if (parent.type === TreeItemType.TAB) {
-      Tree.updateTab({ tabUid: parent.uid }, { isParent }, false)
-    } else {
-      Tree.updateNote(parent.uid, { isParent }, false)
-    }
-  }
-
-  if (orderChanged || hierarchyChanged) {
-    Tree.recomputeSessionTree(false)
-    emitTreeDelta({
-      op: 'windowUpdated',
-      window: structuredClone(window),
-    })
-  }
+  hierarchyChanged =
+    refreshParentFlags(window, affectedParentUids) || hierarchyChanged
+  if (orderChanged || hierarchyChanged) publishWindowOrder(window)
   return true
 }
 

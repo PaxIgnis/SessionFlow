@@ -27,11 +27,14 @@ import {
   openSessionTreePopup,
 } from './support/session-tree-popup.mjs'
 import {
+  addBrowserTabsToGroupByTitle,
   browserTabTitlesInWindow,
   browserWindowIdContainingTitle,
   createNativeTabGroup,
   moveNativeTabGroup,
   nativeTabGroupSnapshot,
+  readRecordedTabMoveEvents,
+  recordTabMoveEvents,
   removeBrowserTabsByTitle,
   ungroupBrowserTabsByTitle,
   updateNativeTabGroup,
@@ -535,6 +538,64 @@ describe('native Firefox tab-group workflows', () => {
       (tabs) => tabs.every((tab) => tab.tabGroup === undefined),
       'Expected the mixed Session Flow selection to clear source groups.',
     )
+  })
+
+  it('reconciles every tab Firefox moves when adding several tabs to a group (TG-37)', async () => {
+    const deltaTitle = 'SF E2E Delta'
+    const titles = [
+      SESSION_FIXTURE_TITLES.alpha,
+      SESSION_FIXTURE_TITLES.beta,
+      SESSION_FIXTURE_TITLES.gamma,
+      deltaTitle,
+    ]
+    await openSeededSessionTree()
+    await addFixtureTabs(...titles)
+
+    const { group } = await createNativeTabGroup([titles[0]], {
+      title: SOURCE_GROUP_TITLE,
+    })
+    await createNativeTabGroup([titles[1]], {
+      title: DESTINATION_GROUP_TITLE,
+      color: 'green',
+    })
+    await waitForTreeGroupUid(titles[0], SOURCE_GROUP_TITLE)
+    await waitForTreeGroupUid(titles[1], DESTINATION_GROUP_TITLE)
+
+    await recordTabMoveEvents()
+    await addBrowserTabsToGroupByTitle([titles[2], deltaTitle], group.id)
+
+    const expectedOrder = [titles[0], titles[2], deltaTitle, titles[1]]
+    await browser.waitUntil(
+      async () =>
+        (await browserTabTitlesInWindow(group.windowId))
+          .filter((title) => titles.includes(title))
+          .join('|') === expectedOrder.join('|'),
+      {
+        timeout: 10_000,
+        timeoutMsg: `Expected Firefox order ${expectedOrder.join(', ')}.`,
+      },
+    )
+    const events = await readRecordedTabMoveEvents()
+
+    let treeOrder = []
+    try {
+      await sessionTree.waitForBackgroundTree((tree) => {
+        const windowItem = windowsInTree(tree).find(
+          (candidate) => candidate.id === group.windowId,
+        )
+        treeOrder = windowItem
+          ? tabsInWindow(windowItem)
+              .map((tab) => tab.title)
+              .filter((title) => titles.includes(title))
+          : []
+        return treeOrder.join('|') === expectedOrder.join('|')
+      }, 'Expected SessionFlow to follow every tab Firefox moved.')
+    } catch (error) {
+      throw new Error(
+        `Tree order ${treeOrder.join(', ')}; Firefox events ${JSON.stringify(events)}`,
+        { cause: error },
+      )
+    }
   })
 
   it('reconciles a native multi-tab group moved within its window', async () => {

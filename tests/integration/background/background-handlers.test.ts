@@ -832,7 +832,7 @@ describe('background handlers', () => {
     expect(mocks.handleCreatedTab).not.toHaveBeenCalled()
   })
 
-  it('preserves a container snapshot when a browser move rebuilds a tab', async () => {
+  it('preserves a container snapshot when a browser move reorders a tab', async () => {
     const { fakeBrowser, initializeListeners, mocks } =
       await loadBackgroundHandlers()
     const container = {
@@ -885,7 +885,9 @@ describe('background handlers', () => {
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(mocks.addTab.mock.calls[0]?.[13]).toEqual(container)
+    const [firstChild] = (mocks.Items[0] as { children: SessionTab[] }).children
+    expect(firstChild).toBe(movedTab)
+    expect(firstChild.container).toEqual(container)
   })
 
   it('routes tab activation events to the tree with the activation depth', async () => {
@@ -1252,10 +1254,12 @@ describe('background handlers', () => {
     expect(mocks.updateTab).toHaveBeenCalledWith(
       { tabUid: 'tab-alpha' },
       { parentUid: undefined, indentLevel: 1 },
+      true,
     )
     expect(mocks.updateTab).toHaveBeenCalledWith(
       { tabUid: 'tab-initial' },
       { isParent: false },
+      true,
     )
     expect(mocks.removeTab).not.toHaveBeenCalled()
   })
@@ -1558,14 +1562,16 @@ describe('background handlers', () => {
     expect(note.indentLevel).toBe(1)
     expect(separator.indentLevel).toBe(1)
     expect(parent.isParent).toBe(false)
-    expect(mocks.updateNote).toHaveBeenCalledWith('note-child', {
-      parentUid: undefined,
-      indentLevel: 1,
-    })
-    expect(mocks.updateSeparator).toHaveBeenCalledWith('separator-child', {
-      parentUid: undefined,
-      indentLevel: 1,
-    })
+    expect(mocks.updateNote).toHaveBeenCalledWith(
+      'note-child',
+      { parentUid: undefined, indentLevel: 1 },
+      true,
+    )
+    expect(mocks.updateSeparator).toHaveBeenCalledWith(
+      'separator-child',
+      { parentUid: undefined, indentLevel: 1 },
+      true,
+    )
   })
 
   it('routes window focus changes to the tree with the activation depth', async () => {
