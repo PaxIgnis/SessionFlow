@@ -47,6 +47,73 @@ export async function createNativeTabGroup(
   return response
 }
 
+export async function addBrowserTabsToGroupByTitle(titles, groupId) {
+  const response = await browser.executeAsync(
+    (targetTitles, targetGroupId, done) => {
+      window.browser.tabs
+        .query({})
+        .then(async (tabs) => {
+          const tabIds = targetTitles.map(
+            (title) => tabs.find((tab) => tab.title === title)?.id,
+          )
+          if (tabIds.some((tabId) => tabId === undefined)) {
+            throw new Error(
+              `Could not find every tab to group: ${targetTitles.join(', ')}`,
+            )
+          }
+          await window.browser.tabs.group({ tabIds, groupId: targetGroupId })
+          done({ ok: true })
+        })
+        .catch((error) => done({ ok: false, error: String(error) }))
+    },
+    titles,
+    groupId,
+  )
+
+  if (!response.ok) {
+    throw new Error(response.error || 'Failed to add browser tabs to group.')
+  }
+}
+
+/**
+ * Starts recording Firefox tab and group move events in the current extension
+ * page, in arrival order. Read them back with readRecordedTabMoveEvents().
+ */
+export async function recordTabMoveEvents() {
+  await browser.execute(() => {
+    const recorder = (window.__sessionFlowMoveEvents ??= {
+      events: [],
+      installed: false,
+    })
+    recorder.events = []
+    if (recorder.installed) return
+    recorder.installed = true
+    window.browser.tabs.onMoved.addListener((tabId, moveInfo) => {
+      recorder.events.push({
+        event: 'tabs.onMoved',
+        tabId,
+        fromIndex: moveInfo.fromIndex,
+        toIndex: moveInfo.toIndex,
+      })
+    })
+    window.browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
+      if (changeInfo.groupId === undefined) return
+      recorder.events.push({
+        event: 'tabs.onUpdated',
+        tabId,
+        groupId: changeInfo.groupId,
+      })
+    })
+    window.browser.tabGroups.onMoved.addListener((group) => {
+      recorder.events.push({ event: 'tabGroups.onMoved', groupId: group.id })
+    })
+  })
+}
+
+export async function readRecordedTabMoveEvents() {
+  return browser.execute(() => window.__sessionFlowMoveEvents?.events ?? [])
+}
+
 export async function moveNativeTabGroup(groupId, index, windowId) {
   const response = await browser.executeAsync(
     (targetGroupId, targetIndex, targetWindowId, done) => {

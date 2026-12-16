@@ -10,6 +10,12 @@ import {
 import { OnCreatedQueue } from '@/services/background-on-created-queue'
 import * as SessionRestore from '@/services/background-session-restore'
 import { Tree } from '@/services/background-tree'
+import {
+  liveTabsMatchBrowserOrder,
+  moveLiveTabsToBrowserOrder,
+  publishWindowOrder,
+  refreshParentFlags,
+} from '@/services/background-window-tab-order'
 import { Favicons } from '@/services/favicons'
 import { i18n } from '@/services/i18n'
 import { initializeSessionTreePort } from '@/services/runtime-port-service'
@@ -94,7 +100,14 @@ const pendingEmptyWindowChecks = new Map<
   ReturnType<typeof setTimeout>
 >()
 const EMPTY_WINDOW_RECHECK_DELAY_MS = 1_000
-const pendingWindowMoves = new Map<number, symbol>()
+/**
+ * The newest tabs.onMoved handler for each window, and every tab Firefox has
+ * reported moved since that window's order last caught up.
+ */
+const pendingWindowMoves = new Map<
+  number,
+  { token: symbol; movedTabIds: Set<number> }
+>()
 const pendingFaviconRechecks = new Map<number, PendingFaviconRecheck>()
 const FAVICON_RECHECK_DELAYS_MS = [100, 250, 500, 1_000]
 
@@ -915,7 +928,13 @@ async function tabsOnUpdated(
 }
 
 /**
- * When a tab is moved within a window, update the session tree to match the new tab order.
+ * When tabs move within a window, update the session tree to match Firefox's
+ * new tab order.
+ *
+ * One Firefox action can move several tabs, firing tabs.onMoved for each of
+ * them before any handler has read the window. Only the newest handler for a
+ * window reconciles, so it moves every live tab that is out of order, and
+ * prefers moving the tabs Firefox reported.
  */
 async function tabsOnMoved(
   tabId: number,
@@ -935,113 +954,47 @@ async function tabsOnMoved(
     console.error('Tab or Window ID is undefined')
     return
   }
-  const window = Tree.Items.filter(Tree.isWindow).find(
-    (w) => w.id === moveInfo.windowId,
-  )
-  if (!window) {
+  const windowId = moveInfo.windowId
+  const findWindow = () =>
+    Tree.Items.filter(Tree.isWindow).find((w) => w.id === windowId)
+  if (!findWindow()) {
     console.error('Window not found in session tree')
     return
   }
-  const openSessionTreeTabs = Tree.getTabs(window.children).filter(
-    (tab) => tab.state === State.OPEN || tab.state === State.DISCARDED,
-  )
-  const moveToken = Symbol(`window-move-${moveInfo.windowId}`)
-  pendingWindowMoves.set(moveInfo.windowId, moveToken)
+  const moveToken = Symbol(`window-move-${windowId}`)
+  const movedTabIds = pendingWindowMoves.get(windowId)?.movedTabIds ?? new Set()
+  movedTabIds.add(tabId)
+  pendingWindowMoves.set(windowId, { token: moveToken, movedTabIds })
   try {
     let openBrowserTabs: browser.tabs.Tab[]
     try {
-      openBrowserTabs = await browser.tabs.query({
-        windowId: moveInfo.windowId,
-      })
+      openBrowserTabs = await browser.tabs.query({ windowId })
     } catch (error) {
       console.error('Failed to reconcile moved tab:', error)
       return
     }
-    if (pendingWindowMoves.get(moveInfo.windowId) !== moveToken) return
-    if (!openSessionTreeTabs || !openBrowserTabs) {
-      console.error('Error getting tabs')
-      return
-    }
-    const repairedChildrenPlacedBeforeParents =
-      repairChildrenPlacedBeforeParents(window)
-    // return if order matches
-    if (
-      openSessionTreeTabs.every(
-        (tab, index) => tab.id === openBrowserTabs[index].id,
-      )
-    ) {
-      if (repairedChildrenPlacedBeforeParents) {
+    if (pendingWindowMoves.get(windowId)?.token !== moveToken) return
+    const window = findWindow()
+    if (!window) return
+
+    if (liveTabsMatchBrowserOrder(window, openBrowserTabs)) {
+      if (repairChildrenPlacedBeforeParents(window)) {
         Tree.recomputeSessionTree()
       }
       return
     }
-    // if order doesn't match, update the sessionTree order to match the browser order
-    const movedTabIndex = window.children.findIndex(
-      (tab) => tab.type === TreeItemType.TAB && tab.id === tabId,
+    // The whole window goes out as one update below, so repairs emit nothing.
+    repairChildrenPlacedBeforeParents(window, false)
+    const affectedParentUids = moveLiveTabsToBrowserOrder(
+      window,
+      openBrowserTabs,
+      movedTabIds,
     )
-    if (movedTabIndex === -1) {
-      console.warn('Moved tab not found in session tree:', tabId)
-      return
-    }
-    const tab = window.children[movedTabIndex] as Tab
-    Tree.removeTab(tab.uid)
-    if (moveInfo.toIndex + 1 >= openSessionTreeTabs.length) {
-      // place in last position, or if pinned, at end of pinned tabs
-      const targetTabIndex =
-        window.children.findLastIndex(
-          (t) => t.type === TreeItemType.TAB && t.pinned,
-        ) + 1
-      Tree.addTab(
-        tab.active ?? false,
-        window.uid,
-        tab.id,
-        false,
-        tab.state,
-        tab.title,
-        tab.url,
-        tab.pinned || false,
-        tab.pinned ? targetTabIndex : undefined,
-        undefined,
-        tab.uid,
-        true,
-        tab.tabGroup,
-        tab.container,
-      )
-    } else {
-      // move to the position immediately before the tab to the right in the browser
-      const rightTabId = openBrowserTabs[moveInfo.toIndex + 1].id
-      let targetTabIndex = window.children.findIndex(
-        (tab) => tab.type === TreeItemType.TAB && tab.id === rightTabId,
-      )
-      // if tab is pinned and the tab to the right is not pinned, adjust to place at end of pinned tabs
-      if (tab.pinned && !openBrowserTabs[moveInfo.toIndex + 1].pinned) {
-        targetTabIndex =
-          window.children.findLastIndex(
-            (t) => t.type === TreeItemType.TAB && t.pinned,
-          ) + 1
-      }
-
-      Tree.addTab(
-        tab.active ?? false,
-        window.uid,
-        tab.id,
-        false,
-        tab.state,
-        tab.title,
-        tab.url,
-        tab.pinned || false,
-        targetTabIndex,
-        undefined,
-        tab.uid,
-        true,
-        tab.tabGroup,
-        tab.container,
-      )
-    }
-    Tree.recomputeSessionTree()
+    refreshParentFlags(window, affectedParentUids)
+    publishWindowOrder(window)
   } finally {
-    if (pendingWindowMoves.get(moveInfo.windowId) === moveToken) {
-      pendingWindowMoves.delete(moveInfo.windowId)
+    if (pendingWindowMoves.get(windowId)?.token === moveToken) {
+      pendingWindowMoves.delete(windowId)
     }
   }
 }
@@ -1051,9 +1004,14 @@ async function tabsOnMoved(
  * Repeats until multi-level inversions are resolved.
  *
  * @param {Window} window - The window whose child ordering should be repaired.
+ * @param {boolean} [emitDelta=true] - Whether each repaired item emits its own
+ *   tree update.
  * @returns {boolean} Whether any child parent or indent metadata was updated.
  */
-function repairChildrenPlacedBeforeParents(window: Window): boolean {
+function repairChildrenPlacedBeforeParents(
+  window: Window,
+  emitDelta: boolean = true,
+): boolean {
   let repaired = false
   let changedInPass = true
   while (changedInPass) {
@@ -1074,8 +1032,8 @@ function repairChildrenPlacedBeforeParents(window: Window): boolean {
       const parentUid = parent.uid === child.uid ? undefined : parent.parentUid
       const indentLevel =
         parent.uid === child.uid ? 1 : (parent.indentLevel ?? 1)
-      if (updateWindowChildParent(child, parentUid, indentLevel)) {
-        updateParentFlagIfEmpty(window, parent)
+      if (updateWindowChildParent(child, parentUid, indentLevel, emitDelta)) {
+        updateParentFlagIfEmpty(window, parent, emitDelta)
         repaired = true
         changedInPass = true
       }
@@ -1090,12 +1048,14 @@ function repairChildrenPlacedBeforeParents(window: Window): boolean {
  * @param {WindowChild} child - The child item to update.
  * @param {UID} [parentUid] - The new parent UID, or undefined for a root child.
  * @param {number} indentLevel - The child indent level after repair.
+ * @param {boolean} emitDelta - Whether to emit a tree update for the child.
  * @returns {boolean} Whether the child metadata changed.
  */
 function updateWindowChildParent(
   child: WindowChild,
   parentUid: UID | undefined,
   indentLevel: number,
+  emitDelta: boolean,
 ): boolean {
   if (child.parentUid === parentUid && child.indentLevel === indentLevel) {
     return false
@@ -1103,11 +1063,11 @@ function updateWindowChildParent(
 
   const updates = { parentUid, indentLevel }
   if (child.type === TreeItemType.TAB) {
-    Tree.updateTab({ tabUid: child.uid }, updates)
+    Tree.updateTab({ tabUid: child.uid }, updates, emitDelta)
   } else if (child.type === TreeItemType.NOTE) {
-    Tree.updateNote(child.uid, updates)
+    Tree.updateNote(child.uid, updates, emitDelta)
   } else if (child.type === TreeItemType.SEPARATOR) {
-    Tree.updateSeparator(child.uid, updates)
+    Tree.updateSeparator(child.uid, updates, emitDelta)
   }
   child.parentUid = parentUid
   child.indentLevel = indentLevel
@@ -1119,8 +1079,13 @@ function updateWindowChildParent(
  *
  * @param {Window} window - The window containing the potential parent item.
  * @param {WindowChild} parent - The item whose parent flag may be cleared.
+ * @param {boolean} emitDelta - Whether to emit a tree update for the parent.
  */
-function updateParentFlagIfEmpty(window: Window, parent: WindowChild): void {
+function updateParentFlagIfEmpty(
+  window: Window,
+  parent: WindowChild,
+  emitDelta: boolean,
+): void {
   if (
     parent.type === TreeItemType.SEPARATOR ||
     window.children.some((child) => child.parentUid === parent.uid)
@@ -1129,10 +1094,10 @@ function updateParentFlagIfEmpty(window: Window, parent: WindowChild): void {
   }
 
   if (parent.type === TreeItemType.TAB) {
-    Tree.updateTab({ tabUid: parent.uid }, { isParent: false })
+    Tree.updateTab({ tabUid: parent.uid }, { isParent: false }, emitDelta)
     parent.isParent = false
   } else if (parent.type === TreeItemType.NOTE) {
-    Tree.updateNote(parent.uid, { isParent: false })
+    Tree.updateNote(parent.uid, { isParent: false }, emitDelta)
     parent.isParent = false
   }
 }
