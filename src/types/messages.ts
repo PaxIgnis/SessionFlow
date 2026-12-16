@@ -1,4 +1,5 @@
 import type { ExternalDropItem } from '@/types/external-drop'
+import type { TabGroupColor } from '@/types/session-tree'
 
 export interface Message {
   action: string
@@ -49,6 +50,16 @@ export interface SetTabsContainerMessage {
   tabUids: UID[]
   /** Omit to clear the container. */
   cookieStoreId?: string
+}
+
+export interface SetTabsGroupMessage {
+  action: 'setTabsGroup'
+  tabUids: UID[]
+  /** Joins the group with this Session Flow UID in the tabs' window. */
+  groupUid?: UID
+  /** Creates a group with these properties. */
+  newGroup?: { title: string; color: TabGroupColor }
+  // With neither, the tabs leave their groups.
 }
 
 export interface SetTabContainerMessage {
@@ -293,6 +304,7 @@ export type SessionTreeMessage =
   | SaveAndRemoveWindowMessage
   | SaveTabMessage
   | SetTabsContainerMessage
+  | SetTabsGroupMessage
   | TreeItemIndentDecreaseMessage
   | TreeItemIndentIncreaseMessage
   | ToggleCollapseTabMessage

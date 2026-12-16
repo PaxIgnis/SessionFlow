@@ -112,6 +112,43 @@ export async function createContainer(
   }
 }
 
+/**
+ * Moves tabs into the group with this Session Flow UID, or out of their
+ * groups when it is omitted. Failures are reported as a notification.
+ */
+export async function setTabsGroup(
+  tabUids: UID[],
+  groupUid?: UID,
+): Promise<void> {
+  const uniqueUids = [...new Set(tabUids)]
+  if (uniqueUids.length === 0) return
+  try {
+    await sendTreeCommand({
+      action: 'setTabsGroup',
+      tabUids: uniqueUids,
+      ...(groupUid !== undefined ? { groupUid } : {}),
+    })
+  } catch (error) {
+    console.error('Failed to change the tab group of tabs:', error)
+    const count = formatNumber(uniqueUids.length)
+    showNotification(i18n.t('tabGroupChangeFailed', [count, count]))
+  }
+}
+
+/** Creates a group holding these tabs. Rejects so the caller can show why. */
+export async function createTabGroup(
+  tabUids: UID[],
+  newGroup: NonNullable<Messages.SetTabsGroupMessage['newGroup']>,
+): Promise<void> {
+  const uniqueUids = [...new Set(tabUids)]
+  if (uniqueUids.length === 0) return
+  await sendTreeCommand({
+    action: 'setTabsGroup',
+    tabUids: uniqueUids,
+    newGroup,
+  })
+}
+
 export function closeTab(tabId: number, tabUid: UID): Promise<void> {
   return sendActionCommand(
     {

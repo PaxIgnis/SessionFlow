@@ -52,6 +52,56 @@ describe('runtime port service', () => {
     },
   )
 
+  it.each([
+    ['joining', { groupUid: 'group-1' as UID }],
+    ['creating', { newGroup: { title: 'Reading', color: 'green' as const } }],
+    ['clearing', {}],
+  ])('transports tab group %s', async (_label, target) => {
+    const { runtime } = await loadRuntimePortService()
+    const dispatchCommand = vi.fn().mockResolvedValue(undefined)
+    runtime.initializeSessionTreePort({
+      dispatchCommand,
+      getSnapshot: () => [],
+    })
+    const command = {
+      action: 'setTabsGroup' as const,
+      tabUids: ['tab-1' as UID],
+      ...target,
+    }
+    await runtime.sendTreeCommand(command)
+    expect(dispatchCommand).toHaveBeenCalledWith(command)
+  })
+
+  it.each([
+    ['an unknown color', { newGroup: { title: 'Reading', color: 'teal' } }],
+    ['a missing title', { newGroup: { color: 'blue' } }],
+    ['an empty group UID', { groupUid: '' }],
+    [
+      'both a group and a new group',
+      { groupUid: 'group-1', newGroup: { title: '', color: 'blue' } },
+    ],
+  ])(
+    'does not dispatch a tab group command with %s',
+    async (_label, target) => {
+      const { runtime } = await loadRuntimePortService()
+      const dispatchCommand = vi.fn()
+      runtime.initializeSessionTreePort({
+        dispatchCommand,
+        getSnapshot: () => [],
+      })
+      void runtime
+        .sendTreeCommand({
+          action: 'setTabsGroup',
+          tabUids: ['tab-1' as UID],
+          ...target,
+        } as never)
+        .catch(() => undefined)
+      await flushMicrotasks()
+      await flushMicrotasks()
+      expect(dispatchCommand).not.toHaveBeenCalled()
+    },
+  )
+
   beforeEach(() => {
     vi.restoreAllMocks()
   })

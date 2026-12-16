@@ -1,3 +1,4 @@
+import { isTabGroupColor } from '@/defaults/tab-group-colors'
 import { i18n } from '@/services/i18n'
 import {
   countSnapshotItems,
@@ -12,7 +13,7 @@ import type {
   SnapshotTopLevelItem,
   SnapshotWindow,
 } from '@/types/session-snapshots'
-import { State, TreeItemType, type TabGroupColor } from '@/types/session-tree'
+import { State, TreeItemType } from '@/types/session-tree'
 
 // Native exports are arrays of sessions with window/tab maps keyed by browser IDs.
 // https://github.com/sienori/Tab-Session-Manager/blob/master/src/background/save.js
@@ -35,18 +36,6 @@ const warningMessages = {
   'browser-specific-urls':
     'Chrome-specific URLs were preserved but may not open in Firefox.',
 } satisfies Partial<Record<SessionSnapshotImportWarning['code'], string>>
-const groupColors = new Set<string>([
-  'blue',
-  'cyan',
-  'grey',
-  'green',
-  'orange',
-  'pink',
-  'purple',
-  'red',
-  'yellow',
-])
-
 export function isTabSessionManagerImport(value: unknown): boolean {
   return (
     Array.isArray(value) &&
@@ -214,19 +203,12 @@ export function parseTabSessionManagerImport(
                   ? group
                   : undefined
               const color = matching?.color
-              if (
-                !matching ||
-                typeof color !== 'string' ||
-                !groupColors.has(color)
-              )
+              if (!matching || !isTabGroupColor(color))
                 warn('tab-group-metadata')
               windowGroups.set(groupId, {
                 uid: uid(),
                 title: matching?.title as string | undefined,
-                color:
-                  typeof color === 'string' && groupColors.has(color)
-                    ? (color as TabGroupColor)
-                    : 'grey',
+                color: isTabGroupColor(color) ? color : 'grey',
                 collapsed: matching?.collapsed === true,
               })
             }

@@ -50,6 +50,7 @@
   --pin-icon-foreground: rgb(136, 146, 160);
   --note-text-foreground: rgb(242, 236, 224);
   /* Firefox tab group colors */
+  /* Also in TAB_GROUP_COLOR_CODES (src/defaults/tab-group-colors.ts). */
   --tab-group-color-blue: #b5d3ff;
   --tab-group-color-cyan: #aaf2ff;
   --tab-group-color-grey: #99a6b4;

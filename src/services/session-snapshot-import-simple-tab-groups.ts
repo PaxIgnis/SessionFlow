@@ -1,3 +1,4 @@
+import { isTabGroupColor } from '@/defaults/tab-group-colors'
 import { defaultContainerChoices } from '@/services/container-choices'
 import { i18n } from '@/services/i18n'
 import {
@@ -17,7 +18,6 @@ import {
   State,
   TreeItemType,
   type ContainerMetadata,
-  type TabGroupColor,
 } from '@/types/session-tree'
 
 // Backups are the add-on's storage plus `groups[].tabs`, `pinnedTabs`, and the
@@ -42,17 +42,6 @@ const warningMessages = {
 } satisfies Partial<Record<SessionSnapshotImportWarning['code'], string>>
 type WarningCode = keyof typeof warningMessages
 
-const groupColors = new Set<string>([
-  'blue',
-  'cyan',
-  'grey',
-  'green',
-  'orange',
-  'pink',
-  'purple',
-  'red',
-  'yellow',
-])
 const TEMPORARY_CONTAINER = 'temporary-container'
 
 export function isSimpleTabGroupsImport(value: unknown): boolean {
@@ -210,12 +199,11 @@ export function parseSimpleTabGroupsImport(
         if (!subGroups.has(subGroupId)) {
           const subGroup = sourceSubGroups.get(subGroupId)
           const color = subGroup?.color
-          const known = typeof color === 'string' && groupColors.has(color)
-          if (!known) warn('tab-group-metadata')
+          if (!isTabGroupColor(color)) warn('tab-group-metadata')
           subGroups.set(subGroupId, {
             uid: uid(),
             title: subGroup?.title as string | undefined,
-            color: known ? (color as TabGroupColor) : 'grey',
+            color: isTabGroupColor(color) ? color : 'grey',
             collapsed: subGroup?.collapsed === true,
           })
         }

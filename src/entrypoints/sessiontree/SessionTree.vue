@@ -3,6 +3,7 @@ import IconChevronRight from '@/assets/chevron-right.svg'
 import IconPinned from '@/assets/pinned.svg'
 import ContainerRecoveryModal from '@/components/ContainerRecoveryModal.vue'
 import CreateContainerModal from '@/components/CreateContainerModal.vue'
+import CreateTabGroupModal from '@/components/CreateTabGroupModal.vue'
 import DeleteTreeItemsModal from '@/components/DeleteTreeItemsModal.vue'
 import EditTextModal from '@/components/EditTextModal.vue'
 import SessionRootComposition from '@/components/SessionRootComposition.vue'
@@ -75,6 +76,7 @@ const deleteTreeItemsPending = ref(false)
 const blockingModalActive = computed(
   () =>
     ModalState.active?.kind === 'createContainer' ||
+    ModalState.active?.kind === 'createTabGroup' ||
     ModalState.active?.kind === 'containerRecovery' ||
     ModalState.active?.kind === 'deleteTreeItems',
 )
@@ -461,6 +463,12 @@ function runToolbarAction(action: () => void | Promise<void>): void {
 
     <CreateContainerModal
       v-if="ModalState.active?.kind === 'createContainer'"
+      :tab-uids="ModalState.active.tabUids"
+      @close="closeModal()"
+    />
+
+    <CreateTabGroupModal
+      v-if="ModalState.active?.kind === 'createTabGroup'"
       :tab-uids="ModalState.active.tabUids"
       @close="closeModal()"
     />
