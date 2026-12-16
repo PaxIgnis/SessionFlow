@@ -1,3 +1,4 @@
+import { isTabGroupColor } from '@/defaults/tab-group-colors'
 import { Tree } from '@/services/background-tree'
 import { i18n } from '@/services/i18n'
 import * as Messages from '@/types/messages'
@@ -287,6 +288,12 @@ function hasString(value: Record<string, unknown>, key: string): boolean {
   return typeof value[key] === 'string'
 }
 
+function isNewTabGroup(value: unknown): boolean {
+  return (
+    isRecord(value) && hasString(value, 'title') && isTabGroupColor(value.color)
+  )
+}
+
 function hasNumber(value: Record<string, unknown>, key: string): boolean {
   return typeof value[key] === 'number' && Number.isFinite(value[key])
 }
@@ -395,6 +402,14 @@ function isSessionTreeCommand(
         hasStringArray(value, 'tabUids') &&
         (value.cookieStoreId === undefined ||
           (hasString(value, 'cookieStoreId') && value.cookieStoreId !== ''))
+      )
+    case 'setTabsGroup':
+      return (
+        hasStringArray(value, 'tabUids') &&
+        (value.groupUid === undefined ||
+          (hasString(value, 'groupUid') && value.groupUid !== '')) &&
+        (value.newGroup === undefined || isNewTabGroup(value.newGroup)) &&
+        (value.groupUid === undefined || value.newGroup === undefined)
       )
     case 'toggleCollapseTab':
       return hasString(value, 'tabUid')

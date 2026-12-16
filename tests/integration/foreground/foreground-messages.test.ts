@@ -140,6 +140,38 @@ describe('foreground message helpers', () => {
     )
   })
 
+  it('sends one deduplicated tab group command and reports its failure', async () => {
+    const { setTabsGroup } = await import('@/services/foreground-messages')
+    await setTabsGroup(['first' as UID, 'first' as UID], 'group' as UID)
+    await setTabsGroup(['second' as UID])
+    await setTabsGroup([])
+    expect(sendTreeCommand.mock.calls.map(([message]) => message)).toEqual([
+      { action: 'setTabsGroup', tabUids: ['first'], groupUid: 'group' },
+      { action: 'setTabsGroup', tabUids: ['second'] },
+    ])
+    expect(showNotification).not.toHaveBeenCalled()
+
+    sendTreeCommand.mockRejectedValueOnce(new Error('window closed'))
+    await setTabsGroup(['first' as UID, 'second' as UID], 'group' as UID)
+    expect(showNotification).toHaveBeenCalledWith(
+      'Session Flow could not change the tab group for 2 of 2 tabs.',
+    )
+  })
+
+  it('lets the new tab group dialog see creation failures', async () => {
+    const { createTabGroup } = await import('@/services/foreground-messages')
+    sendTreeCommand.mockRejectedValueOnce(new Error('creation failed'))
+    await expect(
+      createTabGroup(['tab' as UID], { title: 'Reading', color: 'green' }),
+    ).rejects.toThrow('creation failed')
+    expect(sendTreeCommand).toHaveBeenCalledWith({
+      action: 'setTabsGroup',
+      tabUids: ['tab'],
+      newGroup: { title: 'Reading', color: 'green' },
+    })
+    expect(showNotification).not.toHaveBeenCalled()
+  })
+
   beforeEach(() => {
     installFakeBrowser()
     sendTreeCommand.mockClear()

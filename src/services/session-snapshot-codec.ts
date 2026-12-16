@@ -1,3 +1,4 @@
+import { isTabGroupColor } from '@/defaults/tab-group-colors'
 import { i18n } from '@/services/i18n'
 import type {
   SessionSnapshotCounts,
@@ -18,7 +19,6 @@ import type {
   Note,
   Separator,
   Tab,
-  TabGroupColor,
   TopLevelTreeItem,
   Window,
   WindowChild,
@@ -556,8 +556,7 @@ function validateTabGroup(value: unknown): void {
     !isRecord(value) ||
     typeof value.uid !== 'string' ||
     value.uid.length === 0 ||
-    typeof value.color !== 'string' ||
-    !TAB_GROUP_COLORS.has(value.color as TabGroupColor) ||
+    !isTabGroupColor(value.color) ||
     typeof value.collapsed !== 'boolean'
   ) {
     throw new Error(i18n.t('invalidSnapshotTabGroup'))
@@ -666,18 +665,6 @@ function isSnapshotState(value: unknown): value is State {
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
-
-const TAB_GROUP_COLORS = new Set<TabGroupColor>([
-  'blue',
-  'cyan',
-  'grey',
-  'green',
-  'orange',
-  'pink',
-  'purple',
-  'red',
-  'yellow',
-])
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

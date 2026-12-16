@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TAB_GROUP_COLOR_CODES } from '@/defaults/tab-group-colors'
 import { Selection } from '@/services/selection'
 import { Settings } from '@/services/settings'
 import { SessionTree } from '@/services/foreground-tree'
@@ -17,6 +18,7 @@ const saveTabs = vi.hoisted(() => vi.fn())
 const pinTabs = vi.hoisted(() => vi.fn())
 const unpinTabs = vi.hoisted(() => vi.fn())
 const setTabsContainer = vi.hoisted(() => vi.fn())
+const setTabsGroup = vi.hoisted(() => vi.fn())
 const saveWindows = vi.hoisted(() => vi.fn())
 const openWindows = vi.hoisted(() => vi.fn())
 const openModal = vi.hoisted(() => vi.fn())
@@ -35,6 +37,7 @@ vi.mock('@/services/foreground-messages', () => ({
   pinTabs,
   unpinTabs,
   setTabsContainer,
+  setTabsGroup,
   saveWindows,
 }))
 
@@ -159,6 +162,144 @@ describe('tab context menu items', () => {
       await import('@/services/context-menu-items-tab')
     expect(contextMenuItemsTab.setContainer().enabled).toBe(false)
     expect(contextMenuItemsTab.setContainer().submenu![0].enabled).toBe(false)
+  })
+
+  it('lists the window groups in tree order and moves only unpinned tabs', async () => {
+    const research = {
+      uid: 'research' as UID,
+      id: 7,
+      title: 'Research',
+      color: 'blue' as const,
+      collapsed: false,
+    }
+    const unnamed = {
+      uid: 'unnamed' as UID,
+      id: -1,
+      title: '  ',
+      color: 'red' as const,
+      collapsed: false,
+    }
+    const pinned = makeForegroundTab('pinned' as UID, { pinned: true })
+    const first = makeForegroundTab('first' as UID, { tabGroup: research })
+    const second = makeForegroundTab('second' as UID, { tabGroup: research })
+    const third = makeForegroundTab('third' as UID, { tabGroup: unnamed })
+    const loose = makeForegroundTab('loose' as UID)
+    resetForegroundTree([
+      makeForegroundWindow('window' as UID, [
+        pinned,
+        first,
+        second,
+        third,
+        loose,
+      ]),
+    ])
+    Selection.selectedItems.value = [pinned, first, loose].map((tab) => ({
+      item: SessionTree.tabsByUid.get(tab.uid)!,
+      type: SelectionType.TAB,
+    }))
+    const { contextMenuItemsTab } =
+      await import('@/services/context-menu-items-tab')
+    const menu = contextMenuItemsTab.setTabGroup()
+
+    expect(menu.enabled).toBe(true)
+    expect(menu.loadSubmenu).toBeUndefined()
+    expect(menu.submenu!.map((item) => item.type ?? item.label)).toEqual([
+      'No Tab Group',
+      'separator',
+      'Research',
+      'Unnamed tab group',
+      'separator',
+      'New Tab Group',
+    ])
+    const icon = menu.submenu![2].icons?.['16'] ?? ''
+    expect(icon).toMatch(/^data:image\/svg\+xml,/)
+    expect(decodeURIComponent(icon)).toContain(
+      `fill="${TAB_GROUP_COLOR_CODES.blue}"`,
+    )
+    expect(decodeURIComponent(menu.submenu![3].icons?.['16'] ?? '')).toContain(
+      `fill="${TAB_GROUP_COLOR_CODES.red}"`,
+    )
+
+    menu.submenu![0].action?.()
+    expect(setTabsGroup).toHaveBeenLastCalledWith([first.uid])
+    menu.submenu![3].action?.()
+    expect(setTabsGroup).toHaveBeenLastCalledWith(
+      [first.uid, loose.uid],
+      unnamed.uid,
+    )
+    menu.submenu!.at(-1)!.action?.()
+    expect(openModal).toHaveBeenCalledWith({
+      kind: 'createTabGroup',
+      tabUids: [first.uid, loose.uid],
+    })
+  })
+
+  it('disables a group every selected tab already belongs to', async () => {
+    const tab = makeForegroundTab('tab' as UID, {
+      tabGroup: {
+        uid: 'research' as UID,
+        id: 7,
+        title: 'Research',
+        color: 'blue',
+        collapsed: false,
+      },
+    })
+    resetForegroundTree([makeForegroundWindow('window' as UID, [tab])])
+    Selection.selectedItems.value = [
+      { item: SessionTree.tabsByUid.get(tab.uid)!, type: SelectionType.TAB },
+    ]
+    const { contextMenuItemsTab } =
+      await import('@/services/context-menu-items-tab')
+    const submenu = contextMenuItemsTab.setTabGroup().submenu!
+
+    expect(submenu.find((item) => item.label === 'Research')?.enabled).toBe(
+      false,
+    )
+    expect(submenu[0].enabled).toBe(true)
+  })
+
+  it('offers only clearing when the selection spans windows', async () => {
+    const grouped = makeForegroundTab('grouped' as UID, {
+      tabGroup: {
+        uid: 'research' as UID,
+        id: -1,
+        color: 'blue',
+        collapsed: false,
+      },
+    })
+    const other = makeForegroundTab('other' as UID)
+    resetForegroundTree([
+      makeForegroundWindow('one' as UID, [grouped]),
+      makeForegroundWindow('two' as UID, [other]),
+    ])
+    Selection.selectedItems.value = [grouped, other].map((tab) => ({
+      item: SessionTree.tabsByUid.get(tab.uid)!,
+      type: SelectionType.TAB,
+    }))
+    const { contextMenuItemsTab } =
+      await import('@/services/context-menu-items-tab')
+    const menu = contextMenuItemsTab.setTabGroup()
+
+    expect(menu.enabled).toBe(true)
+    expect(menu.submenu!.map((item) => item.label)).toEqual(['No Tab Group'])
+    expect(menu.submenu![0].enabled).toBe(true)
+  })
+
+  it('is disabled for ungrouped pinned tabs', async () => {
+    const pinned = makeForegroundTab('pinned' as UID, { pinned: true })
+    resetForegroundTree([makeForegroundWindow('window' as UID, [pinned])])
+    Selection.selectedItems.value = [
+      {
+        item: SessionTree.tabsByUid.get(pinned.uid)!,
+        type: SelectionType.TAB,
+      },
+    ]
+    const { contextMenuItemsTab } =
+      await import('@/services/context-menu-items-tab')
+    const menu = contextMenuItemsTab.setTabGroup()
+
+    expect(menu.enabled).toBe(false)
+    expect(menu.submenu![0].enabled).toBe(false)
   })
 
   beforeEach(() => {

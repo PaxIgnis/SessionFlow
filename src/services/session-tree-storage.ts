@@ -1,3 +1,4 @@
+import { isTabGroupColor } from '@/defaults/tab-group-colors'
 import { i18n } from '@/services/i18n'
 import * as Utils from '@/services/utils'
 import {
@@ -7,7 +8,6 @@ import {
   Separator,
   State,
   Tab,
-  TabGroupColor,
   TabGroupMetadata,
   TopLevelTreeItem,
   TreeItem,
@@ -66,18 +66,6 @@ interface NormalizationContext {
   repaired: boolean
   startupOpenTabUids: Set<UID>
 }
-
-const TAB_GROUP_COLORS = new Set<TabGroupColor>([
-  'blue',
-  'cyan',
-  'grey',
-  'green',
-  'orange',
-  'pink',
-  'purple',
-  'red',
-  'yellow',
-])
 
 export function normalizeStoredSessionTree(
   value: unknown,
@@ -294,7 +282,7 @@ function normalizeTabGroup(
 ): TabGroupMetadata | undefined {
   const record = asRecord(value)
   if (!record) return undefined
-  if (!TAB_GROUP_COLORS.has(record.color as TabGroupColor)) {
+  if (!isTabGroupColor(record.color)) {
     context.repaired = true
     return undefined
   }
@@ -320,7 +308,7 @@ function normalizeTabGroup(
     uid,
     id: -1,
     title: optionalString(record.title),
-    color: record.color as TabGroupColor,
+    color: record.color,
     collapsed: booleanValue(record.collapsed, false, context),
   }
 }

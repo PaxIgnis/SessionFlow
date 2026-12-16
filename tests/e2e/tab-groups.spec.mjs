@@ -23,6 +23,10 @@ import {
   windowsInTree,
 } from './support/session-tree-page.mjs'
 import {
+  dismissFirefoxContextMenu,
+  readFirefoxContextSubmenu,
+} from './support/firefox-chrome-context.mjs'
+import {
   closeSessionTreePopup,
   openSessionTreePopup,
 } from './support/session-tree-popup.mjs'
@@ -306,6 +310,114 @@ describe('native Firefox tab-group workflows', () => {
           .filter((tab) => tab.title !== SESSION_FIXTURE_TITLES.alpha)
           .every((tab) => tab.tabGroup?.uid === stableGroupUid),
       'Expected the remaining Session Flow group members to retain identity.',
+    )
+  })
+
+  it('joins, leaves, and creates tab groups from the context menu (#112)', async () => {
+    await openSeededSessionTree()
+    const { alpha, beta, gamma } = SESSION_FIXTURE_TITLES
+    const titles = [alpha, beta, gamma]
+    await addFixtureTabs(...titles)
+    await createNativeTabGroup([alpha], { title: SOURCE_GROUP_TITLE })
+    const groupUid = await waitForTreeGroupUid(alpha, SOURCE_GROUP_TITLE)
+
+    await sessionTree.captureContextMenuItems()
+    await sessionTree.openTabContextMenu(gamma)
+    let nativeChoices
+    await browser.waitUntil(
+      async () => {
+        nativeChoices = await readFirefoxContextSubmenu('Set Tab Group')
+        return nativeChoices.some((item) => item.label === SOURCE_GROUP_TITLE)
+      },
+      {
+        timeout: 10_000,
+        timeoutMsg: 'Expected the native Set Tab Group submenu.',
+      },
+    )
+    expect(nativeChoices.map((item) => item.label ?? item.type)).toEqual([
+      'No Tab Group',
+      'separator',
+      SOURCE_GROUP_TITLE,
+      'separator',
+      'New Tab Group',
+    ])
+    expect(
+      nativeChoices.find((item) => item.label === SOURCE_GROUP_TITLE).image,
+    ).toContain('data:image/svg+xml,')
+    await dismissFirefoxContextMenu()
+
+    // Gamma is not next to Alpha, so Firefox moves it to join the group.
+    await sessionTree.clickCapturedContextMenuItem(SOURCE_GROUP_TITLE)
+    await waitForNativeGroup(
+      titles,
+      (snapshot) => {
+        const byTitle = new Map(snapshot.tabs.map((tab) => [tab.title, tab]))
+        return (
+          byTitle.get(alpha)?.groupId !== -1 &&
+          byTitle.get(gamma)?.groupId === byTitle.get(alpha)?.groupId &&
+          byTitle.get(beta)?.groupId === -1
+        )
+      },
+      'Expected Firefox to add Gamma to the existing group.',
+    )
+    await waitForTreeTabs(
+      titles,
+      (tabs) =>
+        tabs.map((tab) => tab.title).join() === [alpha, gamma, beta].join() &&
+        tabs[0].tabGroup?.uid === groupUid &&
+        tabs[1].tabGroup?.uid === groupUid &&
+        tabs[1].tabGroup.id === tabs[0].tabGroup.id &&
+        tabs[2].tabGroup === undefined,
+      'Expected the tree to follow Firefox when Gamma joins the group.',
+    )
+
+    await sessionTree.captureContextMenuItems()
+    await sessionTree.openTabContextMenu(gamma)
+    await sessionTree.clickCapturedContextMenuItem('No Tab Group')
+    await waitForTreeTabs(
+      [alpha, gamma],
+      (tabs) =>
+        tabs.find((tab) => tab.title === gamma)?.tabGroup === undefined &&
+        tabs.find((tab) => tab.title === alpha)?.tabGroup?.uid === groupUid,
+      'Expected only Gamma to leave the group.',
+    )
+    await waitForNativeGroup(
+      [alpha, gamma],
+      (snapshot) =>
+        snapshot.tabs.find((tab) => tab.title === gamma)?.groupId === -1 &&
+        snapshot.tabs.find((tab) => tab.title === alpha)?.groupId !== -1,
+      'Expected Firefox to ungroup only Gamma.',
+    )
+
+    await sessionTree.captureContextMenuItems()
+    await sessionTree.openTabContextMenu(beta)
+    await sessionTree.clickCapturedContextMenuItem('New Tab Group')
+    const modal = await browser.$('.create-tab-group-modal')
+    await expect(modal).toBeDisplayed()
+    await browser.$('#tab-group-name').setValue(DESTINATION_GROUP_TITLE)
+    await browser
+      .$('.tab-group-choice:has(input[name="tab-group-color"][value="green"])')
+      .click()
+    await modal.$('button[type="submit"]').click()
+    await expect(browser.$('.create-tab-group-modal')).not.toExist()
+    await waitForTreeTabs(
+      [beta],
+      ([tab]) =>
+        tab.tabGroup?.title === DESTINATION_GROUP_TITLE &&
+        tab.tabGroup.color === 'green' &&
+        tab.tabGroup.id !== -1 &&
+        tab.tabGroup.uid !== groupUid,
+      'Expected Beta in a new green group.',
+    )
+    await waitForNativeGroup(
+      [beta],
+      (snapshot) =>
+        snapshot.tabs[0]?.groupId !== -1 &&
+        snapshot.groups.some(
+          (group) =>
+            group.title === DESTINATION_GROUP_TITLE && group.color === 'green',
+        ),
+      'Expected Firefox to create the new group.',
     )
   })
 

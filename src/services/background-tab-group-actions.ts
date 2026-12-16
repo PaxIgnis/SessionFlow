@@ -6,6 +6,7 @@ import {
 } from '@/services/background-window-tab-order'
 import { Settings } from '@/services/settings'
 import * as Utils from '@/services/utils'
+import type { SetTabsGroupMessage } from '@/types/messages'
 import {
   State,
   Tab,
@@ -563,6 +564,80 @@ export async function applyDropTabGroup(
       },
     )
   }
+}
+
+/**
+ * Puts tabs into one group, or takes them out of their groups. Firefox groups
+ * never span windows, so joining or creating a group needs every tab in one
+ * window. Pinned tabs cannot be grouped and are left alone.
+ */
+export async function setTabsGroup(
+  message: Omit<SetTabsGroupMessage, 'action'>,
+): Promise<void> {
+  const tabs = [...new Set(message.tabUids)]
+    .map((uid) => Tree.tabsByUid.get(uid))
+    .filter((tab): tab is Tab => Boolean(tab))
+
+  if (message.groupUid === undefined && message.newGroup === undefined) {
+    await ungroupTabs(tabs)
+    return
+  }
+
+  const groupableTabs = tabs.filter((tab) => !tab.pinned)
+  if (groupableTabs.length === 0) return
+  const windowUid = groupableTabs[0].windowUid
+  if (groupableTabs.some((tab) => tab.windowUid !== windowUid)) {
+    throw new Error('Tabs from different windows cannot share a tab group')
+  }
+
+  const targetGroup: TabGroupMetadata | undefined = message.newGroup
+    ? {
+        uid: Utils.createUid(Tree.existingUidsSet),
+        id: NO_GROUP,
+        title: message.newGroup.title.trim() || undefined,
+        color: message.newGroup.color,
+        collapsed: false,
+      }
+    : findWindowTabGroup(windowUid, message.groupUid!)
+  if (!targetGroup) throw new Error('Tab group not found in the tabs window')
+
+  // Regrouping a group's only live members would recreate it in Firefox.
+  const joiningTabs = groupableTabs.filter(
+    (tab) => tab.tabGroup?.uid !== targetGroup.uid,
+  )
+  if (joiningTabs.length === 0) return
+  await applyDropTabGroup(
+    joiningTabs.map((tab) => tab.uid),
+    windowUid,
+    targetGroup,
+  )
+}
+
+/** A group's metadata, preferring a live member's current Firefox group ID. */
+function findWindowTabGroup(
+  windowUid: UID,
+  groupUid: UID,
+): TabGroupMetadata | undefined {
+  const members = [...Tree.tabsByUid.values()].filter(
+    (tab) => tab.windowUid === windowUid && tab.tabGroup?.uid === groupUid,
+  )
+  const group = (
+    members.find((tab) => tab.tabGroup!.id !== NO_GROUP) ?? members[0]
+  )?.tabGroup
+  return group && cloneGroup(group)
+}
+
+async function ungroupTabs(tabs: Tab[]): Promise<void> {
+  const groupedTabs = tabs.filter((tab) => tab.tabGroup)
+  const liveTabIds = groupedTabs
+    .filter(
+      (tab) => isLiveTab(tab) && tab.id >= 0 && tab.tabGroup!.id !== NO_GROUP,
+    )
+    .map((tab) => tab.id)
+  for (const tab of groupedTabs) {
+    Tree.updateTab({ tabUid: tab.uid }, { tabGroup: undefined })
+  }
+  if (liveTabIds.length > 0) await browser.tabs.ungroup(liveTabIds)
 }
 
 export function resetTabGroupState(): void {
