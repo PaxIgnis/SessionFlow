@@ -89,6 +89,11 @@ export const DEFAULT_SETTINGS: Settings = {
   tryToMaintainHierarchyOfDraggedItems: true,
   tryToMaintainCollapsedStateOfDraggedItems: true,
 
+  // Clipboard
+  clipboardIncludeChildren: 'collapsed',
+  pastedCopyState: 'saved',
+  pasteTabsIntoWindowPosition: 'bottom',
+
   // Favicons
   cachePrivateTabFavicons: false,
   fetchMissingFaviconsOnStartup: false,

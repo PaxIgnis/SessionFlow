@@ -91,6 +91,11 @@ export interface Settings extends KeyboardSettings {
   tryToMaintainHierarchyOfDraggedItems: boolean
   tryToMaintainCollapsedStateOfDraggedItems: boolean
 
+  // Clipboard
+  clipboardIncludeChildren: (typeof SETTINGS_TYPES.clipboardIncludeChildren)[number]
+  pastedCopyState: (typeof SETTINGS_TYPES.pastedCopyState)[number]
+  pasteTabsIntoWindowPosition: (typeof SETTINGS_TYPES.pasteTabsIntoWindowPosition)[number]
+
   // Favicons
   cachePrivateTabFavicons: boolean
   fetchMissingFaviconsOnStartup: boolean
@@ -118,6 +123,9 @@ export const SETTINGS_TYPES = {
   contextMenuSaveDescendants: ['always', 'collapsed', 'never'],
   contextMenuPinDescendants: ['always', 'collapsed', 'never'],
   duplicatedItemState: ['saved', 'match-original'],
+  clipboardIncludeChildren: ['always', 'collapsed', 'never'],
+  pastedCopyState: ['saved', 'match-original'],
+  pasteTabsIntoWindowPosition: ['top', 'bottom'],
   sessionTreeWindowDetection: ['popup-only', 'popup-and-single-tab'],
   tabGroupDropBehavior: ['same-group-both-adjacent', 'any-adjacent-group'],
   tabGroupColorIndicator: ['right', 'left', 'hidden'],
@@ -157,6 +165,19 @@ export const OPTIONS = {
   duplicatedItemState: [
     { label: i18n.t('alwaysSaved'), value: 'saved' },
     { label: i18n.t('matchOriginalItems'), value: 'match-original' },
+  ],
+  clipboardIncludeChildren: [
+    { label: i18n.t('always'), value: 'always' },
+    { label: i18n.t('onlyIfCollapsed'), value: 'collapsed' },
+    { label: i18n.t('never'), value: 'never' },
+  ],
+  pastedCopyState: [
+    { label: i18n.t('alwaysSaved'), value: 'saved' },
+    { label: i18n.t('matchOriginalItems'), value: 'match-original' },
+  ],
+  pasteTabsIntoWindowPosition: [
+    { label: i18n.t('top'), value: 'top' },
+    { label: i18n.t('bottom'), value: 'bottom' },
   ],
   sessionTreeWindowDetection: [
     { label: i18n.t('popupOnly'), value: 'popup-only' },

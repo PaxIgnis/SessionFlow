@@ -25,6 +25,12 @@ export interface DropRequest {
   destinationType: DropType
   destinationUid: UID
   dropPosition: DropPosition
+  /**
+   * Whether tabs and notes take their descendants along. Drag and drop decides
+   * from its own setting when this is left out. Windows always take their
+   * children and separators have none.
+   */
+  includeDescendants?: boolean
 }
 
 export interface DropValidationRequest extends DropRequest {
@@ -123,6 +129,15 @@ export function shouldIncludeDescendantsForDrop(
   return shouldIncludeDescendantsForDraggedItems(items)
 }
 
+function includeDescendantsForRequest(request: DropRequest): boolean {
+  if (request.sourceType === DragType.SEPARATOR) return false
+  if (request.sourceType === DragType.WINDOW) return true
+  return (
+    request.includeDescendants ??
+    shouldIncludeDescendantsForDraggedItems(request.items)
+  )
+}
+
 function shouldIncludeDescendantsForDraggedItems(items: TreeItem[]): boolean {
   if (Settings.values.includeChildrenOfSelectedItems === 'always') return true
   if (Settings.values.includeChildrenOfSelectedItems === 'never') return false
@@ -209,7 +224,7 @@ export function isValidDropTarget(request: DropValidationRequest): boolean {
     return false
   }
 
-  const includeDescendants = shouldIncludeDescendantsForDrop(sourceType, items)
+  const includeDescendants = includeDescendantsForRequest(request)
   const allowedDescendantDrop =
     Settings.values.allowDropOntoDescendantItems &&
     includedDraggedDescendantsContainDestination(items, id)
@@ -280,7 +295,7 @@ export function resolveDropCommand(request: DropRequest): DropCommand | null {
     destinationUid: id,
     dropPosition,
   } = request
-  const includeDescendants = shouldIncludeDescendantsForDrop(sourceType, items)
+  const includeDescendants = includeDescendantsForRequest(request)
 
   let dropIndex = 0
   let dropParentUid: UID | undefined = undefined

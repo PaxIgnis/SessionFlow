@@ -5,6 +5,7 @@ import { findActiveSettingsSection } from '@/services/settings-actions'
 import '@/styles/variables.css'
 import { onMounted, onUnmounted, ref } from 'vue'
 import SettingsBackup from './components/settings.backup.vue'
+import SettingsClipboard from './components/settings.clipboard.vue'
 import SettingsContainers from './components/settings.containers.vue'
 import SettingsContextMenu from './components/settings.context-menu.vue'
 import SettingsDragAndDrop from './components/settings.drag-and-drop.vue'
@@ -25,6 +26,7 @@ const sections = [
   { id: 'settings_containers', level: 0, label: i18n.t('containers') },
   { id: 'settings_tab_groups', level: 0, label: i18n.t('tabGroups') },
   { id: 'settings_drag_and_drop', level: 0, label: i18n.t('dragAndDrop') },
+  { id: 'settings_clipboard', level: 0, label: i18n.t('clipboard') },
   { id: 'settings_favicons', level: 0, label: i18n.t('favicons') },
   { id: 'settings_keyboard', level: 0, label: i18n.t('keyboardMappings') },
   { id: 'settings_snapshots', level: 0, label: i18n.t('snapshots') },
@@ -167,6 +169,7 @@ onUnmounted(() => {
       <SettingsContainers />
       <SettingsTabGroups />
       <SettingsDragAndDrop />
+      <SettingsClipboard />
       <Favicons />
       <SettingsKeyboard />
       <SettingsSnapshots />

@@ -2202,6 +2202,8 @@ describe('background handlers', () => {
       'window-2',
       false,
       true,
+      false,
+      undefined,
     )
     expect(mocks.moveWindows).toHaveBeenCalledWith(['window-3'], 5, true)
     expect(mocks.duplicateTreeItems).toHaveBeenCalledWith(

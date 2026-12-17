@@ -25,7 +25,17 @@ interface ItemLocation {
 }
 
 let contextMenuTrigger: HTMLElement | null = null
+let contextMenuTarget: TreeItem | null = null
 let menuGeneration = 0
+
+/**
+ * The row the open context menu was opened on, or null for the empty panel.
+ * Read while the menu is built: the selection can hold several items, and a
+ * paste lands relative to the clicked one.
+ */
+export function getContextMenuTarget(): TreeItem | null {
+  return contextMenuTarget
+}
 
 /**
  * Controls logic opening of context menu based on selected type.
@@ -286,6 +296,10 @@ export function handleContextMenuClick(
       ? currentTarget
       : null
   contextMenuTrigger?.focus({ preventScroll: true })
+  contextMenuTarget =
+    type === ContextMenuType.Panel
+      ? null
+      : (window ?? tab ?? note ?? separator ?? null)
 
   if (type === ContextMenuType.Window && window) {
     Selection.selectItemForContextMenu(

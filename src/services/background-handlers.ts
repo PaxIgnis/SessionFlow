@@ -1549,6 +1549,8 @@ async function dispatchCommandNow(
       message.targetWindowUid,
       message.copy,
       message.includeDescendants,
+      false,
+      message.matchCopiedTabStates,
     )
   } else if (message.action === 'moveWindows') {
     await Tree.moveWindows(

@@ -1107,6 +1107,8 @@ export function hasChildrenInContainer(
  * @param {UID} [targetWindowUid] - Optional UID of the target window when moving to the window root.
  * @param {boolean} [copy=false] - Whether to copy the items instead of moving.
  * @param {boolean} [includeDescendants=true] - Whether to move selected items with their descendants.
+ * @param {boolean} [preserveTabGroups=false] - Whether moved tabs keep their tab groups.
+ * @param {boolean} [matchCopiedTabStates=false] - Whether copied tabs open when their originals are open.
  */
 export async function moveTreeItems(
   itemUIDs: UID[],
@@ -1116,18 +1118,23 @@ export async function moveTreeItems(
   copy: boolean = false,
   includeDescendants: boolean = true,
   preserveTabGroups: boolean = false,
+  matchCopiedTabStates: boolean = false,
 ): Promise<void> {
   itemUIDs = distinctExistingItemUids(itemUIDs)
   if (itemUIDs.length === 0) return
 
   if (copy) {
+    const clonedTabPairs: ClonedTabPair[] = []
     copyTreeItems(
       itemUIDs,
       targetIndex,
       parentUid,
       targetWindowUid,
       includeDescendants,
+      true,
+      clonedTabPairs,
     )
+    if (matchCopiedTabStates) await restoreClonedTabStates(clonedTabPairs)
     return
   }
 
@@ -1323,6 +1330,7 @@ function moveCrossesPrivateWindowBoundary(
  * @param {UID} [targetWindowUid] - Optional destination window UID.
  * @param {boolean} [includeDescendants=true] - Whether to include descendants.
  * @param {boolean} [emitDelta=true] - Whether to emit a tree replacement.
+ * @param {ClonedTabPair[]} [clonedTabPairs] - Receives each copied tab with its source.
  * @returns {UID[]} UIDs of the copied root items.
  */
 export function copyTreeItems(
@@ -1332,6 +1340,7 @@ export function copyTreeItems(
   targetWindowUid?: UID,
   includeDescendants: boolean = true,
   emitDelta: boolean = true,
+  clonedTabPairs?: ClonedTabPair[],
 ): UID[] {
   const targetWindow = targetWindowUid
     ? Tree.windowsByUid.get(targetWindowUid)
@@ -1391,7 +1400,11 @@ export function copyTreeItems(
   plannedBlocks.forEach((block, blockIndex) => {
     block.items.forEach((sourceItem, itemIndex) => {
       const clone = clonedBlocks[blockIndex]?.[itemIndex]
-      if (clone) cloneBySourceUid.set(sourceItem.uid, clone)
+      if (!clone) return
+      cloneBySourceUid.set(sourceItem.uid, clone)
+      if (clonedTabPairs) {
+        collectClonedTabPairs(sourceItem, clone, clonedTabPairs)
+      }
     })
   })
   const copiedRoots = new Set(plannedBlocks.map((block) => block.root.uid))
@@ -2134,7 +2147,7 @@ export async function deleteTreeItems(itemUIDs: UID[]): Promise<void> {
   }
 }
 
-interface ClonedTabPair {
+export interface ClonedTabPair {
   source: Tab
   clone: Tab
   fromDuplicatedWindow: boolean

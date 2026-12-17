@@ -442,6 +442,11 @@ function isSessionTreeCommand(
           value,
           'includeDescendants',
           (item) => typeof item === 'boolean',
+        ) &&
+        optional(
+          value,
+          'matchCopiedTabStates',
+          (item) => typeof item === 'boolean',
         )
       )
     case 'moveFirefoxNativeTabs':

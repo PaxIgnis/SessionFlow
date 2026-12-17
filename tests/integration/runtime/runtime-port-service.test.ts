@@ -1267,6 +1267,17 @@ describe('runtime port service', () => {
         includeDescendants: 'false',
       },
     })
+    requestingPort.postMessage({
+      type: 'command',
+      requestId: 'malformed-copied-tab-states',
+      command: {
+        action: 'moveTreeItems',
+        itemUIDs: ['tab-1'],
+        targetIndex: 0,
+        copy: true,
+        matchCopiedTabStates: 'yes',
+      },
+    })
     requestingPort.postMessage({ type: 'unknown', requestId: 'unknown' })
     await flushMicrotasks()
     await flushMicrotasks()
