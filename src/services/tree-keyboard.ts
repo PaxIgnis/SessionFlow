@@ -2,10 +2,8 @@ import {
   canDecreaseIndentSelectedItems,
   canIncreaseIndentSelectedItems,
 } from '@/services/context-menu-actions'
-import {
-  collectSelectedDragItems,
-  shouldIncludeDescendantsForDrop,
-} from '@/services/drag-and-drop-actions'
+import { collectSelectedDragItems } from '@/services/drag-and-drop-actions'
+import { shouldIncludeDescendantsForDrop } from '@/services/drop-target'
 import * as Messages from '@/services/foreground-messages'
 import { SessionTree } from '@/services/foreground-tree'
 import { i18n } from '@/services/i18n'
