@@ -47,6 +47,7 @@
   --drag-and-drop-foreground: rgba(40, 190, 0, 0.8);
   --drag-and-drop-background: rgba(106, 255, 0, 0.1);
   --drag-and-drop-hover: rgba(255, 255, 255, 0.03);
+  --clipboard-flash-background: rgba(127, 198, 232, 0.28);
   --pin-icon-foreground: rgb(136, 146, 160);
   --note-text-foreground: rgb(242, 236, 224);
   /* Firefox tab group colors */

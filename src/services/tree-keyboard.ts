@@ -21,6 +21,13 @@ import {
   getLogicalTreeOrder,
 } from '@/services/selection-actions'
 import { Settings } from '@/services/settings'
+import {
+  clearTreeClipboard,
+  copyTreeItems,
+  cutTreeItems,
+  pasteTreeItems,
+  TreeClipboard,
+} from '@/services/tree-clipboard'
 import type { TreeShortcutKey } from '@/types/keyboard'
 import {
   DragType,
@@ -236,7 +243,20 @@ async function runShortcut(
     else create(undefined, SessionTree.reactiveItems.value.length)
     return
   }
+  if (key === 'shortcutPaste') {
+    // With nothing selected, paste at the end of the tree, like the panel menu.
+    const error = await pasteTreeItems(item ?? null)
+    if (error) showNotification(error)
+    return
+  }
   if (!item) return
+  if (key === 'shortcutCut' || key === 'shortcutCopy') {
+    const items = Selection.selectedItems.value.map(({ item }) => item)
+    const error =
+      key === 'shortcutCut' ? cutTreeItems(items) : copyTreeItems(items)
+    if (error) showNotification(error)
+    return
+  }
   if (key === 'shortcutActivate') {
     if (item.type === TreeItemType.NOTE) openEditNoteModal(item)
     else if (item.type !== TreeItemType.SEPARATOR)
@@ -314,6 +334,12 @@ async function runShortcut(
   }
 }
 
+function hasTextSelection(): boolean {
+  const selection =
+    typeof getSelection === 'function' ? getSelection() : undefined
+  return !!selection && !selection.isCollapsed && selection.toString() !== ''
+}
+
 export async function handleTreeKeydown(
   event: KeyboardEvent,
   visible: readonly TreeItem[],
@@ -326,6 +352,18 @@ export async function handleTreeKeydown(
     )
   )
     return
+  if (
+    event.key === 'Escape' &&
+    TreeClipboard.mode === 'cut' &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    !event.shiftKey
+  ) {
+    event.preventDefault()
+    clearTreeClipboard()
+    return
+  }
   const item = currentItem()
   if (
     event.key.startsWith('Arrow') &&
@@ -415,7 +453,18 @@ export async function handleTreeKeydown(
   }
   const shortcut = matchingTreeShortcut(event, Settings.values)
   if (!shortcut) return
-  if (!item && !['shortcutAddNote', 'shortcutAddSeparator'].includes(shortcut))
+  if (
+    !item &&
+    !['shortcutAddNote', 'shortcutAddSeparator', 'shortcutPaste'].includes(
+      shortcut,
+    )
+  )
+    return
+  // Leave Ctrl+C on selected page text, such as a note, to the browser.
+  if (
+    (shortcut === 'shortcutCut' || shortcut === 'shortcutCopy') &&
+    hasTextSelection()
+  )
     return
   event.preventDefault()
   if (event.repeat) return

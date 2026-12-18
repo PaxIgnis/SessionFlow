@@ -2,6 +2,7 @@ import { i18n } from '@/services/i18n'
 import { DEFAULT_SETTINGS } from '@/defaults/settings'
 import { isValidShortcut } from '@/services/keyboard-shortcuts'
 import { Settings as SettingsValues } from '@/services/settings'
+import { TREE_SHORTCUT_KEYS } from '@/types/keyboard'
 import {
   ONBOARDING_STORAGE_KEY,
   ONBOARDING_VERSION,
@@ -116,6 +117,7 @@ export function normalizeSettings(
       )
     }
   }
+  clearClashingNewShortcutDefaults(normalized, value)
   normalized.sessionSnapshotInterval = Math.min(
     Math.max(
       normalized.sessionSnapshotInterval,
@@ -124,6 +126,25 @@ export function normalizeSettings(
     normalized.sessionSnapshotIntervalUnit === 'hours' ? 24 : 1440,
   )
   return normalized
+}
+
+/**
+ * A shortcut added in an update starts with its default key, unless the user
+ * already gave that key to another tree shortcut: theirs keeps it.
+ */
+function clearClashingNewShortcutDefaults(
+  normalized: Settings,
+  stored: object,
+): void {
+  const userKeys = new Set(
+    TREE_SHORTCUT_KEYS.filter((key) => key in stored).map(
+      (key) => normalized[key],
+    ),
+  )
+  userKeys.delete('')
+  for (const key of TREE_SHORTCUT_KEYS) {
+    if (!(key in stored) && userKeys.has(normalized[key])) normalized[key] = ''
+  }
 }
 
 function replaceSettingsValues(settings: Settings): void {

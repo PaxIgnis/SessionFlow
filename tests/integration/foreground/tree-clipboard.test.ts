@@ -1,16 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS } from '@/defaults/settings'
 import { SessionTree } from '@/services/foreground-tree'
 import { Selection } from '@/services/selection'
 import { Settings } from '@/services/settings'
 import {
   clearTreeClipboard,
+  CLIPBOARD_FLASH_MS,
+  ClipboardFlash,
   copyTreeItems,
+  cutRowUids,
   cutTreeItems,
   pasteTreeItems,
   planPaste,
   TreeClipboard,
 } from '@/services/tree-clipboard'
+import { handleTreeKeydown, selectKeyboardItem } from '@/services/tree-keyboard'
 import { SelectionType, State, TreeItem } from '@/types/session-tree'
 import {
   makeForegroundNote,
@@ -18,6 +22,7 @@ import {
   makeForegroundWindow,
   resetForegroundTree,
 } from '../../helpers/foreground-tree-fixtures'
+import { keydown } from '../../helpers/keyboard-events'
 
 const moveTreeItems = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]) => undefined),
@@ -59,16 +64,17 @@ function setUpTree() {
   }
 }
 
-describe('tree clipboard', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    resetForegroundTree()
-    clearTreeClipboard()
-    Selection.selectedItems.value = []
-    contextMenuTarget.current = null
-    Object.assign(Settings.values, structuredClone(DEFAULT_SETTINGS))
-  })
+beforeEach(() => {
+  vi.clearAllMocks()
+  resetForegroundTree()
+  clearTreeClipboard()
+  Selection.clearSelection()
+  contextMenuTarget.current = null
+  ClipboardFlash.uids = new Set()
+  Object.assign(Settings.values, structuredClone(DEFAULT_SETTINGS))
+})
 
+describe('tree clipboard', () => {
   it('moves cut tabs below the target and then empties the clipboard', async () => {
     const { tab, windowB } = setUpTree()
 
@@ -253,14 +259,6 @@ describe('tree clipboard', () => {
 })
 
 describe('clipboard context menu items', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    clearTreeClipboard()
-    Selection.selectedItems.value = []
-    contextMenuTarget.current = null
-    Object.assign(Settings.values, structuredClone(DEFAULT_SETTINGS))
-  })
-
   it('cuts the selection and pastes below the clicked row', async () => {
     const { tab } = setUpTree()
     const { contextMenuItemsTree } =
@@ -316,5 +314,224 @@ describe('clipboard context menu items', () => {
     }
     expect(ids(menus.PANEL_MENU)).toContain('pasteTreeItem')
     expect(ids(menus.PANEL_MENU)).not.toContain('cutTreeItem')
+  })
+})
+
+describe('clipboard shortcuts', () => {
+  it('cuts with Ctrl+X and pastes below the selected row with Ctrl+V', async () => {
+    const { tab, windowB } = setUpTree()
+
+    selectKeyboardItem(tab('tab-a1'))
+    const cut = keydown('x', { ctrlKey: true })
+    await handleTreeKeydown(cut, [])
+    expect(cut.preventDefault).toHaveBeenCalled()
+    expect(TreeClipboard).toMatchObject({ mode: 'cut', uids: ['tab-a1'] })
+
+    selectKeyboardItem(tab('tab-b1'))
+    await handleTreeKeydown(keydown('v', { ctrlKey: true }), [])
+    expect(moveTreeItems).toHaveBeenCalledWith(
+      ['tab-a1'],
+      1,
+      undefined,
+      windowB.uid,
+      false,
+      false,
+      false,
+    )
+    expect(TreeClipboard.mode).toBeNull()
+  })
+
+  it('copies with Ctrl+C and pastes at the end of the tree with nothing selected', async () => {
+    const { note } = setUpTree()
+
+    selectKeyboardItem(note)
+    await handleTreeKeydown(keydown('c', { ctrlKey: true }), [])
+    expect(TreeClipboard).toMatchObject({ mode: 'copy', uids: ['note'] })
+
+    Selection.clearSelection()
+    await handleTreeKeydown(keydown('v', { ctrlKey: true }), [])
+    expect(moveTreeItems).toHaveBeenCalledOnce()
+    expect(moveTreeItems.mock.calls[0]?.[4]).toBe(true)
+    expect(TreeClipboard.mode).toBe('copy')
+  })
+
+  it('notifies instead of pasting where the clipboard cannot go', async () => {
+    const { windowA, windowB } = setUpTree()
+
+    cutTreeItems([windowA])
+    selectKeyboardItem(windowA)
+    await handleTreeKeydown(keydown('v', { ctrlKey: true }), [])
+    expect(moveTreeItems).not.toHaveBeenCalled()
+    expect(showNotification).toHaveBeenCalledWith(
+      expect.stringContaining('pasted'),
+    )
+
+    clearTreeClipboard()
+    vi.clearAllMocks()
+    selectKeyboardItem(windowB)
+    await handleTreeKeydown(keydown('v', { ctrlKey: true }), [])
+    expect(showNotification).toHaveBeenCalledWith('There is nothing to paste.')
+  })
+
+  it('notifies when a cut mixes windows and tabs', async () => {
+    const { windowA, tab } = setUpTree()
+
+    Selection.selectedItems.value = [
+      { item: windowA, type: SelectionType.WINDOW },
+      { item: tab('tab-b1'), type: SelectionType.TAB },
+    ]
+    Selection.anchor.value = windowA
+    await handleTreeKeydown(keydown('x', { ctrlKey: true }), [])
+    expect(TreeClipboard.mode).toBeNull()
+    expect(showNotification).toHaveBeenCalledWith(
+      'Windows and tabs can’t be cut or copied together.',
+    )
+  })
+
+  it('clears a cut with Escape and leaves a copy alone', async () => {
+    const { tab } = setUpTree()
+
+    cutTreeItems([tab('tab-a1')])
+    const escape = keydown('Escape')
+    await handleTreeKeydown(escape, [])
+    expect(escape.preventDefault).toHaveBeenCalled()
+    expect(TreeClipboard.mode).toBeNull()
+
+    copyTreeItems([tab('tab-a1')])
+    const second = keydown('Escape')
+    await handleTreeKeydown(second, [])
+    expect(second.preventDefault).not.toHaveBeenCalled()
+    expect(TreeClipboard.mode).toBe('copy')
+  })
+
+  it('leaves Ctrl+C to the browser while page text is selected', async () => {
+    const { tab } = setUpTree()
+    vi.stubGlobal('getSelection', () => ({
+      isCollapsed: false,
+      toString: () => 'some text',
+    }))
+    try {
+      selectKeyboardItem(tab('tab-a1'))
+      const copy = keydown('c', { ctrlKey: true })
+      await handleTreeKeydown(copy, [])
+      expect(copy.preventDefault).not.toHaveBeenCalled()
+      expect(TreeClipboard.mode).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('uses remapped keys and ignores the old ones', async () => {
+    const { tab } = setUpTree()
+    Settings.values.shortcutCopy = 'Ctrl+Shift+C'
+
+    selectKeyboardItem(tab('tab-a1'))
+    await handleTreeKeydown(keydown('c', { ctrlKey: true }), [])
+    expect(TreeClipboard.mode).toBeNull()
+    await handleTreeKeydown(keydown('C', { ctrlKey: true, shiftKey: true }), [])
+    expect(TreeClipboard.mode).toBe('copy')
+  })
+})
+
+describe('clipboard highlight', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.runOnlyPendingTimers()
+    vi.useRealTimers()
+  })
+
+  it('highlights the copied rows and the children a paste would take, then stops', () => {
+    const { tab } = setUpTree()
+
+    copyTreeItems([tab('tab-a2')])
+    expect([...ClipboardFlash.uids]).toEqual(['tab-a2', 'tab-a3'])
+
+    vi.advanceTimersByTime(CLIPBOARD_FLASH_MS)
+    expect(ClipboardFlash.uids.size).toBe(0)
+  })
+
+  it('leaves out children the paste would leave behind', () => {
+    const { tab } = setUpTree()
+    Settings.values.clipboardIncludeChildren = 'never'
+
+    copyTreeItems([tab('tab-a2')])
+    expect([...ClipboardFlash.uids]).toEqual(['tab-a2'])
+  })
+
+  it('highlights every row of a copied window, whatever the children setting', () => {
+    const { windowB } = setUpTree()
+    Settings.values.clipboardIncludeChildren = 'never'
+
+    copyTreeItems([windowB])
+    expect(new Set(ClipboardFlash.uids)).toEqual(
+      new Set(['window-b', 'tab-b1', 'tab-b2']),
+    )
+  })
+
+  it('restarts on a second copy and keeps it for the full time', () => {
+    const { tab } = setUpTree()
+
+    copyTreeItems([tab('tab-a1')])
+    const first = ClipboardFlash.generation
+    vi.advanceTimersByTime(CLIPBOARD_FLASH_MS - 100)
+    copyTreeItems([tab('tab-a1')])
+    expect(ClipboardFlash.generation).toBe(first + 1)
+    vi.advanceTimersByTime(CLIPBOARD_FLASH_MS - 100)
+    expect(ClipboardFlash.uids.has('tab-a1' as UID)).toBe(true)
+  })
+
+  it('highlights cut rows too', () => {
+    const { tab } = setUpTree()
+
+    cutTreeItems([tab('tab-a2')])
+    expect([...ClipboardFlash.uids]).toEqual(['tab-a2', 'tab-a3'])
+  })
+
+  it('does not highlight a refused cut or copy', () => {
+    const { windowA, tab } = setUpTree()
+
+    cutTreeItems([windowA, tab('tab-b1')])
+    copyTreeItems([windowA, tab('tab-b1')])
+    expect(ClipboardFlash.uids.size).toBe(0)
+  })
+})
+
+describe('dimmed cut rows', () => {
+  it('dims the rows a paste would move until the cut is pasted', async () => {
+    const { tab } = setUpTree()
+
+    cutTreeItems([tab('tab-a2')])
+    expect([...cutRowUids.value]).toEqual(['tab-a2', 'tab-a3'])
+
+    await pasteTreeItems(tab('tab-b1'))
+    expect(cutRowUids.value.size).toBe(0)
+  })
+
+  it('undims when the cut is cleared or replaced by a copy', () => {
+    const { tab } = setUpTree()
+
+    cutTreeItems([tab('tab-a1')])
+    clearTreeClipboard()
+    expect(cutRowUids.value.size).toBe(0)
+
+    cutTreeItems([tab('tab-a1')])
+    copyTreeItems([tab('tab-a1')])
+    expect(cutRowUids.value.size).toBe(0)
+  })
+
+  it('stops dimming a cut row that leaves the tree', () => {
+    const { tab } = setUpTree()
+
+    cutTreeItems([tab('tab-a1'), tab('tab-b1')])
+    expect(cutRowUids.value.has('tab-a1' as UID)).toBe(true)
+
+    resetForegroundTree([
+      makeForegroundWindow('window-b' as UID, [
+        makeForegroundTab('tab-b1' as UID),
+      ]),
+    ])
+    expect([...cutRowUids.value]).toEqual(['tab-b1'])
   })
 })

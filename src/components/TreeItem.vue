@@ -23,6 +23,7 @@ import { formatNumber, i18n } from '@/services/i18n'
 import { Selection } from '@/services/selection'
 import type { TreeItemDescendantSummary } from '@/services/session-tree-rows'
 import { Settings } from '@/services/settings'
+import { ClipboardFlash, cutRowUids } from '@/services/tree-clipboard'
 import { treeItemLabels } from '@/services/tree-item-labels'
 import {
   countTreeItemDescendants,
@@ -252,6 +253,11 @@ function toggleCollapsedItem(event: MouseEvent) {
     Messages.toggleCollapseNote(props.item.uid, event.timeStamp)
   }
 }
+
+const isCut = computed(() => cutRowUids.value.has(props.item.uid))
+const clipboardFlashing = computed(() =>
+  ClipboardFlash.uids.has(props.item.uid),
+)
 
 /*
  * Computed property to track the number of child tabs for a window or tab item.
@@ -614,6 +620,7 @@ function isFocusedTab(item: TreeItem): boolean {
       'indentLevel-' + (item.indentLevel ?? 0),
       {
         'tree-item-selected': item.selected === true,
+        'tree-item-cut': isCut,
         'tree-item-active':
           (isTab(item) || isWindow(item)) && item.active === true,
         'tree-item-active-latest-tab': isFocusedTab(item),
@@ -638,6 +645,11 @@ function isFocusedTab(item: TreeItem): boolean {
   >
     <span class="tree-item-overlay"></span>
     <span class="tree-item-underlay"></span>
+    <span
+      v-if="clipboardFlashing"
+      :key="ClipboardFlash.generation"
+      class="tree-item-clipboard-flash"
+    ></span>
     <span
       class="tree-item-root-spine"
       :class="{

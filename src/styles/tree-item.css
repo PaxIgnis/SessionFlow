@@ -175,6 +175,47 @@
   position: absolute;
 }
 
+/* Cut rows stay dimmed until they are pasted or the cut is cleared. The
+   hover and selected backgrounds and the hover menu keep full strength. */
+.tree-item-cut
+  > :not(
+    .tree-item-overlay,
+    .tree-item-underlay,
+    .tree-item-clipboard-flash,
+    .tree-item-hover-menu
+  ) {
+  opacity: 0.45;
+}
+
+/* A cut or copy shows as a brief highlight of its rows. It sits above the
+   hover and selected backgrounds so selected rows show it too. */
+.tree-item-clipboard-flash {
+  animation: tree-item-clipboard-flash 600ms ease-out forwards;
+  background: var(--clipboard-flash-background);
+  border-radius: inherit;
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 2;
+}
+
+@keyframes tree-item-clipboard-flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Without motion, the highlight shows steadily until it is removed. */
+@media (prefers-reduced-motion: reduce) {
+  .tree-item-clipboard-flash {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
 .tree-item-tab-group-indicator {
   position: absolute;
   z-index: 10;

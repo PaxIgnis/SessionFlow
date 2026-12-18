@@ -1,4 +1,5 @@
 import {
+  collectDescendantUids,
   getEffectiveDragType,
   getTreeItem,
   isValidDropTarget,
@@ -6,6 +7,7 @@ import {
   type DropCommand,
 } from '@/services/drop-target'
 import * as Messages from '@/services/foreground-messages'
+import { SessionTree } from '@/services/foreground-tree'
 import { i18n } from '@/services/i18n'
 import { getLogicalTreeOrder } from '@/services/selection-actions'
 import { Settings } from '@/services/settings'
@@ -16,7 +18,7 @@ import {
   TreeItem,
   TreeItemType,
 } from '@/types/session-tree'
-import { reactive } from 'vue'
+import { computed, reactive, shallowReactive } from 'vue'
 
 /*
  * Cut, copy and paste of tree items. The clipboard holds UIDs, not copies:
@@ -38,6 +40,36 @@ export const TreeClipboard = reactive<{
   uids: [],
   includeDescendants: false,
 })
+
+/** How long cut or copied rows stay highlighted, a little over the CSS fade. */
+export const CLIPBOARD_FLASH_MS = 700
+
+/**
+ * Rows that were just cut or copied, highlighted briefly so the action shows
+ * without a message. Each cut or copy bumps the generation, which restarts
+ * the highlight on rows that are still showing the previous one.
+ */
+export const ClipboardFlash = shallowReactive<{
+  uids: ReadonlySet<UID>
+  generation: number
+}>({
+  uids: new Set(),
+  generation: 0,
+})
+
+/**
+ * Rows a paste of the current cut would move, shown dimmed until the paste.
+ * Children added to a cut item after the cut are moved too, so this follows
+ * the tree.
+ */
+export const cutRowUids = computed<ReadonlySet<UID>>(() => {
+  if (TreeClipboard.mode !== 'cut') return new Set()
+  // The descendant scan reads raw arrays, so depend on tree updates directly.
+  void SessionTree.revision.value
+  return clipboardRowUids()
+})
+
+let clipboardFlashTimer: ReturnType<typeof setTimeout> | undefined
 
 export type PastePlan =
   | { ok: true; command: DropCommand; copy: boolean }
@@ -79,7 +111,10 @@ export function clearTreeClipboard(): void {
 export function getClipboardRejection(
   items: readonly TreeItem[],
 ): string | undefined {
-  const roots = clipboardRoots(items)
+  return rootsRejection(clipboardRoots(items))
+}
+
+function rootsRejection(roots: TreeItem[]): string | undefined {
   if (roots.length === 0) return i18n.t('nothingToCutOrCopy')
   if (getEffectiveDragType(roots) === null) {
     return i18n.t('windowsAndTabsCannotBeCutOrCopiedTogether')
@@ -163,16 +198,43 @@ export async function pasteTreeItems(
   return undefined
 }
 
+/** The clipboard rows with the children that a paste would take along. */
+function clipboardRowUids(): Set<UID> {
+  const roots = getClipboardItems()
+  const uids = new Set(roots.map((item) => item.uid))
+  if (TreeClipboard.includeDescendants) {
+    for (const uid of collectDescendantUids(roots, true)) uids.add(uid)
+  } else {
+    // A window always takes its own rows, whatever the children setting says.
+    for (const root of roots) {
+      if (root.type !== TreeItemType.WINDOW) continue
+      for (const child of root.children) uids.add(child.uid)
+    }
+  }
+  return uids
+}
+
+/** Briefly highlights the rows just cut or copied. */
+function flashClipboardItems(): void {
+  clearTimeout(clipboardFlashTimer)
+  ClipboardFlash.uids = clipboardRowUids()
+  ClipboardFlash.generation++
+  clipboardFlashTimer = setTimeout(() => {
+    ClipboardFlash.uids = new Set()
+  }, CLIPBOARD_FLASH_MS)
+}
+
 function setClipboard(
   mode: TreeClipboardMode,
   items: readonly TreeItem[],
 ): string | undefined {
-  const rejection = getClipboardRejection(items)
-  if (rejection) return rejection
   const roots = clipboardRoots(items)
+  const rejection = rootsRejection(roots)
+  if (rejection) return rejection
   TreeClipboard.mode = mode
   TreeClipboard.uids = roots.map((item) => item.uid)
   TreeClipboard.includeDescendants = includeDescendants(roots)
+  flashClipboardItems()
   return undefined
 }
 

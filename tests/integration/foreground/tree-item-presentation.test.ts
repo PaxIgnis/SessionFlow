@@ -1,6 +1,12 @@
 import TreeItemComponent from '@/components/TreeItem.vue'
 import { DEFAULT_SETTINGS } from '@/defaults/settings'
+import { SessionTree } from '@/services/foreground-tree'
 import { Settings } from '@/services/settings'
+import {
+  clearTreeClipboard,
+  ClipboardFlash,
+  cutTreeItems,
+} from '@/services/tree-clipboard'
 import { State, TreeItem } from '@/types/session-tree'
 import {
   makeForegroundNote,
@@ -64,6 +70,38 @@ describe('tree item presentation', () => {
   afterEach(() => {
     resetForegroundTree()
     vi.restoreAllMocks()
+  })
+
+  it('highlights a row only while it was just copied', async () => {
+    const tab = makeForegroundTab('copied-tab' as UID)
+    resetForegroundTree([makeForegroundWindow('window' as UID, [tab])])
+    try {
+      expect(await renderTreeItem(tab)).not.toContain(
+        'tree-item-clipboard-flash',
+      )
+      ClipboardFlash.uids = new Set(['copied-tab' as UID])
+      expect(await renderTreeItem(tab)).toContain('tree-item-clipboard-flash')
+    } finally {
+      ClipboardFlash.uids = new Set()
+    }
+  })
+
+  it('dims a cut row until the cut is cleared', async () => {
+    resetForegroundTree([
+      makeForegroundWindow('window' as UID, [
+        makeForegroundTab('cut-tab' as UID),
+      ]),
+    ])
+    const tab = SessionTree.tabsByUid.get('cut-tab' as UID)!
+    try {
+      cutTreeItems([tab])
+      expect(await renderTreeItem(tab)).toContain('tree-item-cut')
+      clearTreeClipboard()
+      expect(await renderTreeItem(tab)).not.toContain('tree-item-cut')
+    } finally {
+      clearTreeClipboard()
+      ClipboardFlash.uids = new Set()
+    }
   })
 
   it('renders combined active, discarded, pinned, collapsed, labelled, and grouped state', async () => {

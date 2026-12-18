@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { flushMicrotasks, installFakeBrowser } from '../../helpers/fake-browser'
 import { expectForegroundIndexes } from '../../helpers/foreground-invariants'
+import { keydown } from '../../helpers/keyboard-events'
 import {
   makeForegroundNote,
   makeForegroundSeparator,
@@ -25,23 +26,6 @@ import {
   resetForegroundTree,
 } from '../../helpers/foreground-tree-fixtures'
 
-function key(
-  key: string,
-  overrides: Partial<KeyboardEvent> = {},
-): KeyboardEvent {
-  return {
-    key,
-    ctrlKey: false,
-    altKey: false,
-    metaKey: false,
-    shiftKey: false,
-    repeat: false,
-    isComposing: false,
-    defaultPrevented: false,
-    preventDefault: vi.fn(),
-    ...overrides,
-  } as unknown as KeyboardEvent
-}
 function fixture(): TreeItem[] {
   const window = makeForegroundWindow('window' as UID, [
     makeForegroundTab('parent' as UID, { isParent: true, state: State.OPEN }),
@@ -93,8 +77,8 @@ describe('tree keyboard interaction', () => {
     const close = vi.spyOn(Messages, 'closeTab').mockResolvedValue()
     const dispose = setupTreeKeyboard(() => items)
     try {
-      listener(key('Enter'))
-      const event = key('c')
+      listener(keydown('Enter'))
+      const event = keydown('c')
       listener(event)
       await flushMicrotasks()
       expect(event.preventDefault).toHaveBeenCalledOnce()
@@ -129,9 +113,9 @@ describe('tree keyboard interaction', () => {
     )
     const dispose = setupTreeKeyboard(() => items)
     try {
-      listener(key('ArrowUp', { ctrlKey: true }))
-      listener(key('ArrowUp', { ctrlKey: true, repeat: true }))
-      listener(key('ArrowDown'))
+      listener(keydown('ArrowUp', { ctrlKey: true }))
+      listener(keydown('ArrowUp', { ctrlKey: true, repeat: true }))
+      listener(keydown('ArrowDown'))
       await flushMicrotasks()
       expect(move).toHaveBeenCalledOnce()
       expect(Selection.selectedItems.value[0].item.uid).toBe(items[5].uid)
@@ -146,10 +130,10 @@ describe('tree keyboard interaction', () => {
     const [window, parent, child, sibling, note, separator] = fixture()
     const visible = [window, parent, sibling, note, separator]
     selectKeyboardItem(parent)
-    await handleTreeKeydown(key('ArrowDown'), visible)
+    await handleTreeKeydown(keydown('ArrowDown'), visible)
     expect(Selection.selectedItems.value[0].item.uid).toBe(sibling.uid)
     expect(child.selected).toBe(false)
-    await handleTreeKeydown(key('ArrowUp'), visible)
+    await handleTreeKeydown(keydown('ArrowUp'), visible)
     expect(Selection.selectedItems.value[0].item.uid).toBe(parent.uid)
     expect(navigationTarget(window, 'ArrowUp', visible)?.uid).toBe(
       separator.uid,
@@ -168,9 +152,9 @@ describe('tree keyboard interaction', () => {
     const [window, parent, child, ...rest] = fixture()
     const visible = [window, parent, child, ...rest]
     selectKeyboardItem(parent)
-    await handleTreeKeydown(key('ArrowRight'), visible)
+    await handleTreeKeydown(keydown('ArrowRight'), visible)
     expect(Selection.selectedItems.value[0].item.uid).toBe(child.uid)
-    await handleTreeKeydown(key('ArrowLeft'), visible)
+    await handleTreeKeydown(keydown('ArrowLeft'), visible)
     expect(Selection.selectedItems.value[0].item.uid).toBe(parent.uid)
     expect(navigationTarget(parent, 'ArrowLeft', visible)?.uid).toBe(window.uid)
     expect(
@@ -181,13 +165,13 @@ describe('tree keyboard interaction', () => {
   it('skips saved items and notes with Alt+arrows and includes unloaded open tabs', async () => {
     const items = fixture()
     selectKeyboardItem(items[1])
-    await handleTreeKeydown(key('ArrowDown', { altKey: true }), items)
+    await handleTreeKeydown(keydown('ArrowDown', { altKey: true }), items)
     expect(Selection.selectedItems.value[0].item.uid).toBe('sibling')
-    await handleTreeKeydown(key('ArrowUp', { altKey: true }), items)
+    await handleTreeKeydown(keydown('ArrowUp', { altKey: true }), items)
     expect(Selection.selectedItems.value[0].item.uid).toBe('parent')
-    await handleTreeKeydown(key('ArrowUp', { altKey: true }), items)
+    await handleTreeKeydown(keydown('ArrowUp', { altKey: true }), items)
     expect(Selection.selectedItems.value[0].item.uid).toBe('sibling')
-    await handleTreeKeydown(key('ArrowDown', { altKey: true }), items)
+    await handleTreeKeydown(keydown('ArrowDown', { altKey: true }), items)
     expect(Selection.selectedItems.value[0].item.uid).toBe('parent')
     expect(navigationTarget(items[1], 'ArrowUp', [items[1]], true)?.uid).toBe(
       'parent',
@@ -203,10 +187,10 @@ describe('tree keyboard interaction', () => {
       .spyOn(Messages, 'treeItemDoubleClick')
       .mockResolvedValue()
     selectKeyboardItem(items[1])
-    await handleTreeKeydown(key('Enter'), items)
+    await handleTreeKeydown(keydown('Enter'), items)
     expect(activate).toHaveBeenCalledWith(items[1])
     selectKeyboardItem(items[4])
-    await handleTreeKeydown(key('Enter'), items)
+    await handleTreeKeydown(keydown('Enter'), items)
     expect(ModalState.active?.kind).toBe('editNote')
   })
 
@@ -221,14 +205,14 @@ describe('tree keyboard interaction', () => {
     Settings.values.shortcutActivate = 'A'
     Settings.values.shortcutCollapse = 'Ctrl+K'
     selectKeyboardItem(items[1])
-    const enter = key('Enter')
+    const enter = keydown('Enter')
     await handleTreeKeydown(enter, items)
-    await handleTreeKeydown(key(' '), items)
+    await handleTreeKeydown(keydown(' '), items)
     expect(enter.preventDefault).not.toHaveBeenCalled()
     expect(activate).not.toHaveBeenCalled()
     expect(collapse).not.toHaveBeenCalled()
-    await handleTreeKeydown(key('a'), items)
-    await handleTreeKeydown(key('k', { ctrlKey: true }), items)
+    await handleTreeKeydown(keydown('a'), items)
+    await handleTreeKeydown(keydown('k', { ctrlKey: true }), items)
     expect(activate).toHaveBeenCalledOnce()
     expect(collapse).toHaveBeenCalledWith(items[1].uid, undefined)
   })
@@ -244,7 +228,7 @@ describe('tree keyboard interaction', () => {
       { isComposing: true },
       { defaultPrevented: true },
     ]) {
-      const event = key('Enter', overrides)
+      const event = keydown('Enter', overrides)
       await handleTreeKeydown(event, items)
       expect(event.preventDefault).not.toHaveBeenCalled()
     }
@@ -252,7 +236,7 @@ describe('tree keyboard interaction', () => {
       kind: 'editNote',
       note: makeForegroundNote('editing' as UID),
     }
-    await handleTreeKeydown(key('Enter'), items)
+    await handleTreeKeydown(keydown('Enter'), items)
     expect(activate).not.toHaveBeenCalled()
   })
 
@@ -265,10 +249,10 @@ describe('tree keyboard interaction', () => {
       .spyOn(Messages, 'treeItemIndentDecrease')
       .mockImplementation(() => undefined)
     selectKeyboardItem(items[3])
-    await handleTreeKeydown(key('ArrowRight', { ctrlKey: true }), items)
+    await handleTreeKeydown(keydown('ArrowRight', { ctrlKey: true }), items)
     expect(increase).toHaveBeenCalledWith(['sibling'])
     selectKeyboardItem(items[2])
-    await handleTreeKeydown(key('ArrowLeft', { ctrlKey: true }), items)
+    await handleTreeKeydown(keydown('ArrowLeft', { ctrlKey: true }), items)
     expect(decrease).toHaveBeenCalledWith(['child'])
   })
 
@@ -276,7 +260,7 @@ describe('tree keyboard interaction', () => {
     const items = fixture()
     const move = vi.spyOn(Messages, 'moveTreeItems').mockResolvedValue()
     selectKeyboardItem(items[3])
-    await handleTreeKeydown(key('ArrowUp', { ctrlKey: true }), items)
+    await handleTreeKeydown(keydown('ArrowUp', { ctrlKey: true }), items)
     expect(move).toHaveBeenLastCalledWith(
       ['sibling'],
       0,
@@ -287,7 +271,7 @@ describe('tree keyboard interaction', () => {
     )
     selectKeyboardItem(items[1])
     items[1].collapsed = true
-    await handleTreeKeydown(key('ArrowDown', { ctrlKey: true }), items)
+    await handleTreeKeydown(keydown('ArrowDown', { ctrlKey: true }), items)
     expect(move).toHaveBeenLastCalledWith(
       ['parent'],
       3,
@@ -297,7 +281,7 @@ describe('tree keyboard interaction', () => {
       true,
     )
     Settings.values.includeChildrenOfSelectedItems = 'never'
-    await handleTreeKeydown(key('ArrowDown', { ctrlKey: true }), items)
+    await handleTreeKeydown(keydown('ArrowDown', { ctrlKey: true }), items)
     expect(move).toHaveBeenLastCalledWith(
       ['parent'],
       3,
@@ -337,7 +321,7 @@ describe('tree keyboard interaction', () => {
     Selection.selectItem(items[4], SelectionType.NOTE, {
       ctrlKey: true,
     } as MouseEvent)
-    await handleTreeKeydown(key('ArrowUp', { ctrlKey: true }), items)
+    await handleTreeKeydown(keydown('ArrowUp', { ctrlKey: true }), items)
     expect(move).toHaveBeenLastCalledWith(
       ['sibling', 'note'],
       0,
@@ -347,7 +331,7 @@ describe('tree keyboard interaction', () => {
       false,
     )
     Settings.values.includeSelectedItemsWithDraggedItem = false
-    await handleTreeKeydown(key('ArrowUp', { ctrlKey: true }), items)
+    await handleTreeKeydown(keydown('ArrowUp', { ctrlKey: true }), items)
     expect(move).toHaveBeenLastCalledWith(
       ['note'],
       2,
@@ -399,7 +383,7 @@ describe('tree keyboard interaction', () => {
     ] as const)
       Settings.values[setting] = letter
     for (const letter of ['c', 's', 'r', 'p', 'd'])
-      await handleTreeKeydown(key(letter), items)
+      await handleTreeKeydown(keydown(letter), items)
     expect(close).toHaveBeenCalledWith(
       (items[1] as { id: number }).id,
       'parent',
@@ -409,9 +393,9 @@ describe('tree keyboard interaction', () => {
     expect(pin).toHaveBeenCalledWith([items[1]])
     expect(duplicate).toHaveBeenCalledWith(['parent'], false)
     ;(items[1] as { pinned: boolean }).pinned = true
-    await handleTreeKeydown(key('p'), items)
+    await handleTreeKeydown(keydown('p'), items)
     expect(unpin).toHaveBeenCalledWith([items[1]])
-    await handleTreeKeydown(key('e'), items)
+    await handleTreeKeydown(keydown('e'), items)
     expect(ModalState.active?.kind).toBe('editCustomLabel')
   })
 
@@ -431,7 +415,7 @@ describe('tree keyboard interaction', () => {
     const windowTabs = items.slice(1, 4)
 
     for (const letter of ['r', 'u', 'p'])
-      await handleTreeKeydown(key(letter), items)
+      await handleTreeKeydown(keydown(letter), items)
 
     expect(reload).toHaveBeenCalledWith(windowTabs)
     expect(unload).toHaveBeenCalledWith(windowTabs)
@@ -445,11 +429,11 @@ describe('tree keyboard interaction', () => {
     const unload = vi.spyOn(Messages, 'unloadTabs').mockResolvedValue()
 
     Settings.values.contextMenuUnloadDescendants = 'never'
-    await handleTreeKeydown(key('u'), items)
+    await handleTreeKeydown(keydown('u'), items)
     expect(unload).toHaveBeenLastCalledWith([items[1]])
 
     Settings.values.contextMenuUnloadDescendants = 'always'
-    await handleTreeKeydown(key('u'), items)
+    await handleTreeKeydown(keydown('u'), items)
     expect(unload).toHaveBeenLastCalledWith([
       expect.objectContaining({ uid: 'parent' }),
       expect.objectContaining({ uid: 'child' }),
@@ -465,7 +449,7 @@ describe('tree keyboard interaction', () => {
       .spyOn(Messages, 'duplicateTreeItems')
       .mockImplementation(() => {})
 
-    await handleTreeKeydown(key('d'), items)
+    await handleTreeKeydown(keydown('d'), items)
 
     expect(duplicate).toHaveBeenCalledWith(['parent', 'child'], false)
   })
@@ -478,7 +462,7 @@ describe('tree keyboard interaction', () => {
     SessionTree.windowsByUid.get('window' as UID)!.state = State.SAVED
     for (const target of [items[2], items[0]]) {
       selectKeyboardItem(target)
-      await handleTreeKeydown(key('Delete'), items)
+      await handleTreeKeydown(keydown('Delete'), items)
       expect(ModalState.active).toBeNull()
     }
     expect(closeTab).toHaveBeenCalledWith(
@@ -503,7 +487,7 @@ describe('tree keyboard interaction', () => {
       .mockImplementation(() => {})
     for (const item of items.slice(4)) {
       selectKeyboardItem(item)
-      await handleTreeKeydown(key('Delete'), items)
+      await handleTreeKeydown(keydown('Delete'), items)
       expect(ModalState.active).toBeNull()
     }
     expect(removeNote).toHaveBeenCalledWith('note')
@@ -527,7 +511,7 @@ describe('tree keyboard interaction', () => {
       .mockImplementation(() => {})
     for (const item of [items[1], items[4]]) {
       selectKeyboardItem(item)
-      await handleTreeKeydown(key('Delete'), items)
+      await handleTreeKeydown(keydown('Delete'), items)
     }
     expect(closeTab).toHaveBeenCalledExactlyOnceWith(
       (items[1] as { id: number }).id,
@@ -589,7 +573,7 @@ describe('tree keyboard interaction', () => {
         expect(Selection.selectedItems.value).toEqual([])
         expect(visible().some((item) => item.selected)).toBe(false)
         await handleTreeKeydown(
-          key('ArrowDown', {
+          keydown('ArrowDown', {
             target: rows.get(neighborUid as UID) as unknown as EventTarget,
           }),
           visible(),
