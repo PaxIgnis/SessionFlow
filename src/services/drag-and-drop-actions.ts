@@ -8,6 +8,15 @@ export {
 } from './drag-and-drop-presentation'
 import { DragAndDrop } from '@/services/drag-and-drop'
 import {
+  clearDropTargetMemo,
+  getEffectiveDragType,
+  getLastLogicalWindow,
+  getTabDropDestination,
+  getTreeItem,
+  isValidDropTarget,
+  resolveDropCommand,
+} from '@/services/drop-target'
+import {
   hasSupportedExternalDropType,
   parseExternalDrop,
   SESSION_FLOW_DROP_TYPE,
@@ -23,8 +32,6 @@ import {
   DropPosition,
   DropType,
   SelectionType,
-  State,
-  Tab,
   TreeItem,
   TreeItemType,
   Window,
@@ -44,33 +51,11 @@ type DropTargetResult = Pick<
 let dropTargetCache = new Map<string, DropTargetResult>()
 let dropTargetCacheRevision = -1
 let dropTargetCacheDragInfo: DragInfo | null = null
-let dragMemo = new WeakMap<readonly TreeItem[], Map<string, unknown>>()
-let dragMemoRevision = -1
 const appliedIndicators = new WeakMap<HTMLElement, string>()
 
 function clearDragCaches(): void {
   dropTargetCache = new Map()
-  dragMemo = new WeakMap()
-}
-
-/** Memoizes a value derived from the dragged items until the tree changes. */
-function memoForItems<T>(
-  items: readonly TreeItem[],
-  key: string,
-  compute: () => T,
-): T {
-  const revision = SessionTree.revision.value
-  if (revision !== dragMemoRevision) {
-    dragMemo = new WeakMap()
-    dragMemoRevision = revision
-  }
-  let values = dragMemo.get(items)
-  if (!values) {
-    values = new Map()
-    dragMemo.set(items, values)
-  }
-  if (!values.has(key)) values.set(key, compute())
-  return values.get(key) as T
+  clearDropTargetMemo()
 }
 
 export function collectDraggedItemsWithIncludedChildren(
@@ -368,293 +353,33 @@ export function onDrop(e: DragEvent): void {
   }
   updateDropTarget(e)
 
-  if (
-    !DragAndDrop.dragState.isValidDropTarget ||
-    !DragAndDrop.dragState.dragEventStarted ||
-    !DragAndDrop.dragState.destinationId ||
-    DragAndDrop.dragState.destinationType === DropType.OTHER
-  ) {
-    clearDragIndicators(DragAndDrop.dragState.prevEl)
-    reset()
-    return
-  }
+  const { destinationId, destinationType, dropPosition } = DragAndDrop.dragState
+  const draggedItems = DragAndDrop.dragInfo?.items ?? []
+  const sourceType = getEffectiveDragType(draggedItems)
+  const command =
+    DragAndDrop.dragState.isValidDropTarget &&
+    destinationId &&
+    destinationType !== null &&
+    destinationType !== DropType.OTHER &&
+    sourceType !== null &&
+    draggedItems.every((item) => getTreeItem(item.uid))
+      ? resolveDropCommand({
+          items: draggedItems,
+          sourceType,
+          destinationType,
+          destinationUid: destinationId as UID,
+          dropPosition,
+        })
+      : null
 
-  // calculate drop index
-  let dropIndex = 0
-  let dropParentUid: UID | undefined = undefined
-  let targetWindowUid: UID | undefined = undefined
-  const id = DragAndDrop.dragState.destinationId
-  const draggedItems = DragAndDrop.dragInfo!.items
-  if (draggedItems.some((item) => !getTreeItem(item.uid))) {
-    clearDragIndicators(DragAndDrop.dragState.prevEl)
-    reset()
-    return
-  }
-  const effectiveSourceType = getEffectiveDragType(draggedItems)
-  if (effectiveSourceType === null) {
-    clearDragIndicators(DragAndDrop.dragState.prevEl)
-    reset()
-    return
-  }
-  const copy = isInternalCopyDrag(e)
-  const draggedItemsForMove = draggedItems
-  const includeDescendantsForDraggedItems = shouldIncludeDescendantsForDrop(
-    effectiveSourceType,
-    draggedItems,
-  )
-
-  // if src and drop target is type tab
-  if (
-    DragAndDrop.dragState.destinationType === DropType.TAB &&
-    (effectiveSourceType === DragType.TAB ||
-      effectiveSourceType === DragType.NOTE ||
-      effectiveSourceType === DragType.SEPARATOR)
-  ) {
-    const destinationTab = SessionTree.tabsByUid.get(id as UID)
-    const destinationWindow = destinationTab
-      ? SessionTree.windowsByUid.get(destinationTab.windowUid)
-      : undefined
-    targetWindowUid = destinationWindow?.uid
-    if (!destinationWindow) return
-    const destTab = destinationWindow.children.find((tab) => tab.uid === id)
-    const destTabIndex = destinationWindow.children.findIndex(
-      (tab) => tab.uid === id,
-    )
-    if (destTabIndex === -1 || !destTab) return
-
-    // dropping as sibling above
-    if (DragAndDrop.dragState.dropPosition === DropPosition.ABOVE) {
-      dropIndex = destTabIndex
-      dropParentUid = destTab.parentUid
-    }
-    // dropping as sibling below
-    else if (DragAndDrop.dragState.dropPosition === DropPosition.BELOW) {
-      // Scan forward to find the next tab with same or lower indent level
-      const targetIndent = destTab.indentLevel ?? 1
-      for (
-        let i = destTabIndex + 1;
-        i < destinationWindow.children.length;
-        i++
-      ) {
-        const candidate = destinationWindow.children[i]
-        if ((candidate.indentLevel ?? 1) <= targetIndent) {
-          dropIndex = i
-          break
-        }
-      }
-      if (dropIndex === 0) dropIndex = destinationWindow.children.length
-      dropParentUid = destTab.parentUid
-    }
-    // dropping as child
-    else if (DragAndDrop.dragState.dropPosition === DropPosition.MID) {
-      // TODO: Add setting to control whether new child tabs are added at start or end of children
-      dropIndex = destTabIndex + 1 // currently always adds as first child
-      dropParentUid = destTab.uid
-    }
-  }
-  // if drop target is a window
-  else if (DragAndDrop.dragState.destinationType === DropType.WINDOW) {
-    const destinationWindow = SessionTree.windowsByUid.get(id as UID)
-    targetWindowUid = destinationWindow?.uid
-    const destinationWindowIndex = SessionTree.reactiveItems.value.findIndex(
-      (item) => item.type === TreeItemType.WINDOW && item.uid === id,
-    )
-    if (destinationWindowIndex === -1 || !destinationWindow) return
-    // dropping as window above (src window only)
-    if (
-      DragAndDrop.dragState.dropPosition === DropPosition.ABOVE &&
-      (effectiveSourceType === DragType.WINDOW ||
-        effectiveSourceType === DragType.NOTE ||
-        effectiveSourceType === DragType.SEPARATOR)
-    ) {
-      dropIndex = destinationWindowIndex
-      dropParentUid = destinationWindow.parentUid
-      targetWindowUid = undefined
-      if (
-        effectiveSourceType === DragType.NOTE &&
-        !includeDescendantsForDraggedItems
-      ) {
-        dropParentUid = getDropParentUidAfterMovingWithoutDescendants(
-          draggedItems,
-          dropParentUid,
-        )
-      }
-    }
-    // dropping as window below (src window only)
-    else if (
-      DragAndDrop.dragState.dropPosition === DropPosition.BELOW &&
-      (effectiveSourceType === DragType.WINDOW ||
-        effectiveSourceType === DragType.NOTE ||
-        effectiveSourceType === DragType.SEPARATOR)
-    ) {
-      dropIndex = destinationWindowIndex + 1
-      dropParentUid = destinationWindow.parentUid
-      targetWindowUid = undefined
-      if (
-        effectiveSourceType === DragType.NOTE &&
-        !includeDescendantsForDraggedItems
-      ) {
-        dropParentUid = getDropParentUidAfterMovingWithoutDescendants(
-          draggedItems,
-          dropParentUid,
-        )
-      }
-    }
-    // dropping as tab in window (mid) (src tab only)
-    else if (
-      DragAndDrop.dragState.dropPosition === DropPosition.MID &&
-      (effectiveSourceType === DragType.TAB ||
-        effectiveSourceType === DragType.NOTE ||
-        effectiveSourceType === DragType.SEPARATOR)
-    ) {
-      // TODO: Add setting to control whether new child tabs are added at start or end of children
-      dropIndex = 0 // currently always adds as first tab
-    }
-  }
-  // if drop target is a note
-  else if (DragAndDrop.dragState.destinationType === DropType.NOTE) {
-    const destinationNote = SessionTree.notesByUid.get(id as UID)
-    if (!destinationNote) return
-    const destination = findItemLocation(
-      SessionTree.reactiveItems.value as TreeItem[],
-      destinationNote.uid,
-    )
-    if (!destination) return
-    targetWindowUid = destinationNote.windowUid
-
-    if (DragAndDrop.dragState.dropPosition === DropPosition.ABOVE) {
-      dropIndex = destination.index
-      dropParentUid = destination.parent
-    } else if (DragAndDrop.dragState.dropPosition === DropPosition.BELOW) {
-      const targetIndent = destinationNote.indentLevel ?? 0
-      dropIndex = destination.children.length
-      for (
-        let i = destination.index + 1;
-        i < destination.children.length;
-        i++
-      ) {
-        const candidate = destination.children[i]
-        if ((candidate.indentLevel ?? 0) <= targetIndent) {
-          dropIndex = i
-          break
-        }
-      }
-      dropParentUid = destination.parent
-    } else if (DragAndDrop.dragState.dropPosition === DropPosition.MID) {
-      dropIndex = destination.index + 1
-      dropParentUid = destinationNote.uid
-    }
-  }
-  // if drop target is a separator
-  else if (DragAndDrop.dragState.destinationType === DropType.SEPARATOR) {
-    const destinationSeparator = SessionTree.separatorsByUid.get(id as UID)
-    if (!destinationSeparator) return
-    const destination = findItemLocation(
-      SessionTree.reactiveItems.value as TreeItem[],
-      destinationSeparator.uid,
-    )
-    if (!destination) return
-    targetWindowUid = destinationSeparator.windowUid
-
-    if (DragAndDrop.dragState.dropPosition === DropPosition.ABOVE) {
-      dropIndex = destination.index
-      dropParentUid = destination.parent
-    } else if (DragAndDrop.dragState.dropPosition === DropPosition.BELOW) {
-      dropIndex = destination.index + 1
-      dropParentUid = destination.parent
-    } else {
-      clearDragIndicators(DragAndDrop.dragState.prevEl)
-      reset()
-      return
-    }
-  }
-  // if drop target is the open space below the last visible tree item
-  else if (DragAndDrop.dragState.destinationType === DropType.TREE_END) {
-    if (effectiveSourceType === DragType.TAB) {
-      const destinationWindow = getLastLogicalWindow()
-      if (!destinationWindow) return
-      dropIndex = destinationWindow.children.length
-      targetWindowUid = destinationWindow.uid
-    } else {
-      dropIndex = SessionTree.reactiveItems.value.length
-      targetWindowUid = undefined
-    }
-    dropParentUid = undefined
-  }
-
-  // if src is tab and dest is tab or window
-  if (
-    effectiveSourceType === DragType.TAB &&
-    (DragAndDrop.dragState.destinationType === DropType.TAB ||
-      DragAndDrop.dragState.destinationType === DropType.WINDOW ||
-      DragAndDrop.dragState.destinationType === DropType.NOTE ||
-      DragAndDrop.dragState.destinationType === DropType.SEPARATOR ||
-      DragAndDrop.dragState.destinationType === DropType.TREE_END)
-  ) {
-    if (targetWindowUid) {
-      Messages.moveTreeItems(
-        draggedItemsForMove.map((item) => item.uid),
-        dropIndex,
-        dropParentUid,
-        targetWindowUid,
-        copy,
-        includeDescendantsForDraggedItems,
-      )
-    }
-  }
-  // if src is window and dest is window or note
-  else if (
-    effectiveSourceType === DragType.WINDOW &&
-    (DragAndDrop.dragState.destinationType === DropType.WINDOW ||
-      DragAndDrop.dragState.destinationType === DropType.NOTE ||
-      DragAndDrop.dragState.destinationType === DropType.SEPARATOR ||
-      DragAndDrop.dragState.destinationType === DropType.TREE_END)
-  ) {
+  if (command) {
     Messages.moveTreeItems(
-      draggedItemsForMove
-        .filter(
-          (item) =>
-            item.type === TreeItemType.WINDOW ||
-            item.type === TreeItemType.NOTE ||
-            item.type === TreeItemType.SEPARATOR,
-        )
-        .map((item) => item.uid),
-      dropIndex,
-      dropParentUid || undefined,
-      undefined,
-      copy,
-    )
-  }
-  // if src is note and dest is anything
-  else if (effectiveSourceType === DragType.NOTE) {
-    if (
-      targetWindowUid &&
-      includeDescendantsForDraggedItems &&
-      includedDraggedNoteDescendantsContainWindow(draggedItems)
-    ) {
-      clearDragIndicators(DragAndDrop.dragState.prevEl)
-      reset()
-      return
-    }
-
-    Messages.moveTreeItems(
-      draggedItemsForMove.map((item) => item.uid),
-      dropIndex,
-      dropParentUid,
-      targetWindowUid,
-      copy,
-      includeDescendantsForDraggedItems,
-    )
-  }
-  // if src is separator and dest is anything
-  else if (effectiveSourceType === DragType.SEPARATOR) {
-    Messages.moveTreeItems(
-      draggedItemsForMove.map((item) => item.uid),
-      dropIndex,
-      dropParentUid,
-      targetWindowUid,
-      copy,
-      false,
+      command.itemUids,
+      command.targetIndex,
+      command.parentUid,
+      command.targetWindowUid,
+      isInternalCopyDrag(e),
+      command.includeDescendants,
     )
   }
   clearDragIndicators(DragAndDrop.dragState.prevEl)
@@ -692,7 +417,11 @@ function handleExternalDrop(e: DragEvent): void {
   }
 
   updateDropTarget(e, DragType.TAB, true)
-  const destination = getTabDropDestination()
+  const destination = getTabDropDestination(
+    DragAndDrop.dragState.destinationType,
+    DragAndDrop.dragState.destinationId as UID | null,
+    DragAndDrop.dragState.dropPosition,
+  )
   if (!DragAndDrop.dragState.isValidDropTarget || !destination) {
     reset()
     return
@@ -715,194 +444,6 @@ function handleExternalDrop(e: DragEvent): void {
   }
 
   reset()
-}
-
-function getTabDropDestination(): {
-  dropIndex: number
-  dropParentUid?: UID
-  targetWindowUid?: UID
-} | null {
-  const id = DragAndDrop.dragState.destinationId
-  const destinationType = DragAndDrop.dragState.destinationType
-  const dropPosition = DragAndDrop.dragState.dropPosition
-  if (!id || destinationType === null) return null
-
-  if (destinationType === DropType.TAB) {
-    const destinationTab = SessionTree.tabsByUid.get(id as UID)
-    const destinationWindow = destinationTab
-      ? SessionTree.windowsByUid.get(destinationTab.windowUid)
-      : undefined
-    if (!destinationTab || !destinationWindow) return null
-
-    const destinationIndex = destinationWindow.children.findIndex(
-      (item) => item.uid === destinationTab.uid,
-    )
-    if (destinationIndex === -1) return null
-
-    if (dropPosition === DropPosition.ABOVE) {
-      return {
-        dropIndex: destinationIndex,
-        dropParentUid: destinationTab.parentUid,
-        targetWindowUid: destinationWindow.uid,
-      }
-    }
-    if (dropPosition === DropPosition.MID) {
-      return {
-        dropIndex: destinationIndex + 1,
-        dropParentUid: destinationTab.uid,
-        targetWindowUid: destinationWindow.uid,
-      }
-    }
-    if (dropPosition === DropPosition.BELOW) {
-      const targetIndent = destinationTab.indentLevel ?? 1
-      let dropIndex = destinationWindow.children.length
-      for (
-        let index = destinationIndex + 1;
-        index < destinationWindow.children.length;
-        index++
-      ) {
-        if (
-          (destinationWindow.children[index].indentLevel ?? 1) <= targetIndent
-        ) {
-          dropIndex = index
-          break
-        }
-      }
-      return {
-        dropIndex,
-        dropParentUid: destinationTab.parentUid,
-        targetWindowUid: destinationWindow.uid,
-      }
-    }
-    return null
-  }
-
-  if (destinationType === DropType.WINDOW) {
-    const destinationWindow = SessionTree.windowsByUid.get(id as UID)
-    if (!destinationWindow || dropPosition !== DropPosition.MID) return null
-    return {
-      dropIndex: 0,
-      targetWindowUid: destinationWindow.uid,
-    }
-  }
-
-  if (destinationType === DropType.NOTE) {
-    const destinationNote = SessionTree.notesByUid.get(id as UID)
-    if (!destinationNote?.windowUid) return null
-    const destination = findItemLocation(
-      SessionTree.reactiveItems.value as TreeItem[],
-      destinationNote.uid,
-    )
-    if (!destination) return null
-
-    if (dropPosition === DropPosition.ABOVE) {
-      return {
-        dropIndex: destination.index,
-        dropParentUid: destination.parent,
-        targetWindowUid: destinationNote.windowUid,
-      }
-    }
-    if (dropPosition === DropPosition.MID) {
-      return {
-        dropIndex: destination.index + 1,
-        dropParentUid: destinationNote.uid,
-        targetWindowUid: destinationNote.windowUid,
-      }
-    }
-    if (dropPosition === DropPosition.BELOW) {
-      const targetIndent = destinationNote.indentLevel ?? 0
-      let dropIndex = destination.children.length
-      for (
-        let index = destination.index + 1;
-        index < destination.children.length;
-        index++
-      ) {
-        if ((destination.children[index].indentLevel ?? 0) <= targetIndent) {
-          dropIndex = index
-          break
-        }
-      }
-      return {
-        dropIndex,
-        dropParentUid: destination.parent,
-        targetWindowUid: destinationNote.windowUid,
-      }
-    }
-    return null
-  }
-
-  if (destinationType === DropType.SEPARATOR) {
-    const separator = SessionTree.separatorsByUid.get(id as UID)
-    if (!separator?.windowUid) return null
-    const destination = findItemLocation(
-      SessionTree.reactiveItems.value as TreeItem[],
-      separator.uid,
-    )
-    if (!destination) return null
-    if (
-      dropPosition !== DropPosition.ABOVE &&
-      dropPosition !== DropPosition.BELOW
-    ) {
-      return null
-    }
-    return {
-      dropIndex:
-        destination.index + (dropPosition === DropPosition.BELOW ? 1 : 0),
-      dropParentUid: destination.parent,
-      targetWindowUid: separator.windowUid,
-    }
-  }
-
-  if (destinationType === DropType.TREE_END) {
-    const destinationWindow = getLastLogicalWindow()
-    return destinationWindow
-      ? {
-          dropIndex: destinationWindow.children.length,
-          targetWindowUid: destinationWindow.uid,
-        }
-      : { dropIndex: 0 }
-  }
-
-  return null
-}
-
-function violatesPinnedTabOrder(draggedItems: TreeItem[]): boolean {
-  const destination = getTabDropDestination()
-  const targetWindow = destination?.targetWindowUid
-    ? SessionTree.windowsByUid.get(destination.targetWindowUid)
-    : undefined
-  if (!destination || !targetWindow) return false
-
-  if (
-    DragAndDrop.dragState.destinationType === DropType.WINDOW &&
-    DragAndDrop.dragState.dropPosition === DropPosition.MID
-  ) {
-    return false
-  }
-
-  const draggedTabs = draggedItems.filter(
-    (item): item is Tab => item.type === TreeItemType.TAB,
-  )
-  if (draggedTabs.length === 0) return false
-
-  const draggedUids = new Set(draggedItems.map((item) => item.uid))
-  const removedBeforeTarget = targetWindow.children
-    .slice(0, destination.dropIndex)
-    .filter((item) => draggedUids.has(item.uid)).length
-  const insertionIndex = destination.dropIndex - removedBeforeTarget
-  const remainingItems = targetWindow.children.filter(
-    (item) => !draggedUids.has(item.uid),
-  )
-
-  if (draggedTabs.some((tab) => !tab.pinned)) {
-    return remainingItems
-      .slice(insertionIndex)
-      .some((item) => item.type === TreeItemType.TAB && item.pinned)
-  }
-
-  return remainingItems
-    .slice(0, insertionIndex)
-    .some((item) => item.type === TreeItemType.TAB && !item.pinned)
 }
 
 function showDropIndicator(
@@ -1064,15 +605,6 @@ function getDropIndicator(
   }
 }
 
-function getLastLogicalWindow(): Window | undefined {
-  const items = SessionTree.reactiveItems.value
-  for (let index = items.length - 1; index >= 0; index--) {
-    const item = items[index]
-    if (item.type === TreeItemType.WINDOW) return item
-  }
-  return undefined
-}
-
 function getVisibleTabDestinationAnchor(destinationWindow: Window): TreeItem {
   let anchor: TreeItem = destinationWindow
 
@@ -1097,15 +629,6 @@ function getVisibleTabDestinationAnchor(destinationWindow: Window): TreeItem {
   }
 
   return anchor
-}
-
-function getTreeItem(uid: UID): TreeItem | undefined {
-  return (
-    SessionTree.windowsByUid.get(uid) ??
-    SessionTree.tabsByUid.get(uid) ??
-    SessionTree.notesByUid.get(uid) ??
-    SessionTree.separatorsByUid.get(uid)
-  )
 }
 
 /**
@@ -1224,266 +747,36 @@ function resolveDropTarget(
 
   DragAndDrop.dragState.destinationId = id
 
-  const destType = dropTypeForAttribute(type)
-  DragAndDrop.dragState.destinationType = destType
+  const destinationType = dropTypeForAttribute(type)
+  DragAndDrop.dragState.destinationType = destinationType
+  if (destinationType === DropType.OTHER) return
 
-  if (destType === DropType.OTHER) return
-  if (destType === DropType.TAB && !SessionTree.tabsByUid.has(id as UID)) {
-    return
-  }
-  if (
-    destType === DropType.WINDOW &&
-    !SessionTree.windowsByUid.has(id as UID)
-  ) {
-    return
-  }
-  if (destType === DropType.NOTE && !SessionTree.notesByUid.has(id as UID)) {
-    return
-  }
-  if (
-    destType === DropType.SEPARATOR &&
-    !SessionTree.separatorsByUid.has(id as UID)
-  ) {
-    return
-  }
-
-  const draggedItems = DragAndDrop.dragInfo?.items ?? []
-  const copyRequested = isInternalCopyDrag(e)
-  const disabledDescendantDrop =
-    !Settings.values.allowDropOntoDescendantItems &&
-    includedDraggedDescendantsContainDestination(draggedItems, id as UID)
-
-  if (disabledDescendantDrop) {
-    return
-  }
-
-  // Cannot drop onto an item that is part of the drag, root or nested: it
-  // moves with the drag, so the move would change nothing. Descendant drops
-  // target descendants left out of the drag. A copy may land on itself.
-  if (draggedItems.some((item) => item.uid === id) && !copyRequested) {
-    return
-  }
-
-  // check if this is a valid drop target
-  const sourceType =
-    sourceTypeOverride ??
-    getEffectiveDragType(DragAndDrop.dragInfo?.items ?? [])
+  const items = DragAndDrop.dragInfo?.items ?? []
+  const sourceType = sourceTypeOverride ?? getEffectiveDragType(items)
   if (sourceType === null) return
-  if (
-    sourceType === DragType.TAB &&
-    DragAndDrop.dragState.destinationType === DropType.TREE_END &&
-    !getLastLogicalWindow() &&
-    !allowTreeEndWithoutWindow
-  ) {
-    return
-  }
-  // don't allow dropping tabs onto notes that are not in a window
-  if (
-    sourceType === DragType.TAB &&
-    DragAndDrop.dragState.destinationType === DropType.NOTE
-  ) {
-    const destinationNote = SessionTree.notesByUid.get(id as UID)
-    if (!destinationNote?.windowUid) return
-  }
-  if (
-    sourceType === DragType.TAB &&
-    DragAndDrop.dragState.destinationType === DropType.SEPARATOR
-  ) {
-    const destinationSeparator = SessionTree.separatorsByUid.get(id as UID)
-    if (!destinationSeparator?.windowUid) return
-  }
-
-  // don't allow dropping windows onto notes that are in a window
-  if (
-    sourceType === DragType.WINDOW &&
-    DragAndDrop.dragState.destinationType === DropType.NOTE
-  ) {
-    const destinationNote = SessionTree.notesByUid.get(id as UID)
-    if (destinationNote?.windowUid) return
-  }
-
-  if (sourceType === DragType.TAB) {
-    if (
-      DragAndDrop.dragState.destinationType !== DropType.WINDOW &&
-      DragAndDrop.dragState.destinationType !== DropType.TAB &&
-      DragAndDrop.dragState.destinationType !== DropType.NOTE &&
-      DragAndDrop.dragState.destinationType !== DropType.SEPARATOR &&
-      DragAndDrop.dragState.destinationType !== DropType.TREE_END
-    )
-      return
-  } else if (sourceType === DragType.WINDOW) {
-    if (
-      DragAndDrop.dragState.destinationType !== DropType.WINDOW &&
-      DragAndDrop.dragState.destinationType !== DropType.NOTE &&
-      DragAndDrop.dragState.destinationType !== DropType.SEPARATOR &&
-      DragAndDrop.dragState.destinationType !== DropType.TREE_END
-    )
-      return
-  } else if (sourceType === DragType.NOTE) {
-    if (
-      DragAndDrop.dragState.destinationType !== DropType.WINDOW &&
-      DragAndDrop.dragState.destinationType !== DropType.TAB &&
-      DragAndDrop.dragState.destinationType !== DropType.NOTE &&
-      DragAndDrop.dragState.destinationType !== DropType.SEPARATOR &&
-      DragAndDrop.dragState.destinationType !== DropType.TREE_END
-    )
-      return
-  } else if (sourceType === DragType.SEPARATOR) {
-    if (
-      DragAndDrop.dragState.destinationType !== DropType.WINDOW &&
-      DragAndDrop.dragState.destinationType !== DropType.TAB &&
-      DragAndDrop.dragState.destinationType !== DropType.NOTE &&
-      DragAndDrop.dragState.destinationType !== DropType.SEPARATOR &&
-      DragAndDrop.dragState.destinationType !== DropType.TREE_END
-    )
-      return
-  }
 
   const dropPosition = getDropPositionForTarget(
     sourceType,
-    DragAndDrop.dragState.destinationType,
+    destinationType,
     e.clientY,
     el.getBoundingClientRect(),
   )
-  const includeDescendants = shouldIncludeDescendantsForDrop(
-    sourceType,
-    draggedItems,
-  )
-  const allowedDescendantDrop =
-    Settings.values.allowDropOntoDescendantItems &&
-    includedDraggedDescendantsContainDestination(draggedItems, id as UID)
-
-  // When descendant drops are explicitly allowed, the background move code
-  // handles detaching the root before validating note parent constraints.
   if (
-    sourceType === DragType.NOTE &&
-    !copyRequested &&
-    !allowedDescendantDrop &&
-    isSelfOrDescendantParentDrop(
-      draggedItems,
-      DragAndDrop.dragState.destinationType,
-      id as UID,
+    !isValidDropTarget({
+      items,
+      sourceType,
+      destinationType,
+      destinationUid: id as UID,
       dropPosition,
-      includeDescendants,
-    )
+      copy: isInternalCopyDrag(e),
+      allowTreeEndWithoutWindow,
+    })
   ) {
     return
-  }
-
-  if (
-    sourceType === DragType.NOTE &&
-    !allowedDescendantDrop &&
-    includeDescendants &&
-    includedDraggedNoteDescendantsContainWindow(draggedItems) &&
-    isWindowBackedDropTarget(
-      DragAndDrop.dragState.destinationType,
-      id as UID,
-      dropPosition,
-    )
-  ) {
-    return
-  }
-
-  if (!copyRequested) {
-    const targetWindow = getTargetWindowForDrop(
-      DragAndDrop.dragState.destinationType,
-      id as UID,
-      dropPosition,
-    )
-    if (
-      targetWindow &&
-      draggedItemsCrossPrivateWindowBoundary(
-        draggedItems,
-        targetWindow,
-        includeDescendants,
-      )
-    ) {
-      return
-    }
   }
 
   DragAndDrop.dragState.dropPosition = dropPosition
-  if (sourceType === DragType.TAB && violatesPinnedTabOrder(draggedItems)) {
-    return
-  }
   DragAndDrop.dragState.isValidDropTarget = true
-}
-
-function getTargetWindowForDrop(
-  destinationType: DropType,
-  destinationUid: UID,
-  dropPosition: DropPosition,
-): Window | undefined {
-  if (destinationType === DropType.WINDOW) {
-    return dropPosition === DropPosition.MID
-      ? SessionTree.windowsByUid.get(destinationUid)
-      : undefined
-  }
-  if (destinationType === DropType.TAB) {
-    const tab = SessionTree.tabsByUid.get(destinationUid)
-    return tab ? SessionTree.windowsByUid.get(tab.windowUid) : undefined
-  }
-  if (destinationType === DropType.NOTE) {
-    const note = SessionTree.notesByUid.get(destinationUid)
-    return note?.windowUid
-      ? SessionTree.windowsByUid.get(note.windowUid)
-      : undefined
-  }
-  if (destinationType === DropType.SEPARATOR) {
-    const separator = SessionTree.separatorsByUid.get(destinationUid)
-    return separator?.windowUid
-      ? SessionTree.windowsByUid.get(separator.windowUid)
-      : undefined
-  }
-  if (destinationType === DropType.TREE_END) return getLastLogicalWindow()
-  return undefined
-}
-
-function draggedItemsCrossPrivateWindowBoundary(
-  draggedItems: TreeItem[],
-  targetWindow: Window,
-  includeDescendants: boolean,
-): boolean {
-  // Depends only on the target's privacy, so it is computed once per kind.
-  return memoForItems(
-    draggedItems,
-    `crossesPrivate|${Boolean(targetWindow.incognito)}|${includeDescendants}`,
-    () =>
-      computeDraggedItemsCrossPrivateWindowBoundary(
-        draggedItems,
-        targetWindow,
-        includeDescendants,
-      ),
-  )
-}
-
-function computeDraggedItemsCrossPrivateWindowBoundary(
-  draggedItems: TreeItem[],
-  targetWindow: Window,
-  includeDescendants: boolean,
-): boolean {
-  const candidates = new Map(draggedItems.map((item) => [item.uid, item]))
-  if (includeDescendants) {
-    for (const descendantUid of draggedDescendantUids(draggedItems)) {
-      const descendant = getTreeItem(descendantUid)
-      if (descendant) candidates.set(descendant.uid, descendant)
-    }
-  }
-
-  return [...candidates.values()].some((item) => {
-    if (
-      item.type !== TreeItemType.TAB ||
-      (item.state !== State.OPEN && item.state !== State.DISCARDED)
-    ) {
-      return false
-    }
-
-    const sourceWindow = SessionTree.windowsByUid.get(item.windowUid)
-    return (
-      sourceWindow !== undefined &&
-      sourceWindow.incognito !== targetWindow.incognito
-    )
-  })
 }
 
 function getDropPositionForTarget(
@@ -1509,256 +802,6 @@ function getDropPositionForTarget(
   }
 
   return getDropPosition(clientY, rect, true)
-}
-
-function isWindowBackedDropTarget(
-  destinationType: DropType,
-  destinationId: UID,
-  dropPosition: DropPosition,
-): boolean {
-  if (destinationType === DropType.WINDOW) {
-    return dropPosition === DropPosition.MID
-  }
-  if (destinationType === DropType.TAB) return true
-  if (destinationType === DropType.NOTE) {
-    return Boolean(SessionTree.notesByUid.get(destinationId)?.windowUid)
-  }
-  if (destinationType === DropType.SEPARATOR) {
-    return Boolean(SessionTree.separatorsByUid.get(destinationId)?.windowUid)
-  }
-  return false
-}
-
-function isSelfOrDescendantParentDrop(
-  draggedItems: TreeItem[],
-  destinationType: DropType,
-  destinationId: UID,
-  dropPosition: DropPosition,
-  includeDescendants: boolean,
-): boolean {
-  const dropParentUid = getDropParentUidForValidation(
-    destinationType,
-    destinationId,
-    dropPosition,
-  )
-  const effectiveDropParentUid = includeDescendants
-    ? dropParentUid
-    : getDropParentUidAfterMovingWithoutDescendants(draggedItems, dropParentUid)
-  if (!effectiveDropParentUid) return false
-
-  return (
-    draggedNotes(draggedItems).some(
-      (item) => effectiveDropParentUid === item.uid,
-    ) || draggedNoteDescendantUids(draggedItems).has(effectiveDropParentUid)
-  )
-}
-
-function getDropParentUidAfterMovingWithoutDescendants(
-  draggedItems: TreeItem[],
-  dropParentUid: UID | undefined,
-): UID | undefined {
-  if (!dropParentUid) return undefined
-  const draggedParent = draggedItems.find((item) => item.uid === dropParentUid)
-  return draggedParent ? draggedParent.parentUid : dropParentUid
-}
-
-function getDropParentUidForValidation(
-  destinationType: DropType,
-  destinationId: UID,
-  dropPosition: DropPosition,
-): UID | undefined {
-  if (destinationType === DropType.WINDOW) {
-    return dropPosition === DropPosition.MID
-      ? undefined
-      : SessionTree.windowsByUid.get(destinationId)?.parentUid
-  }
-  if (destinationType === DropType.TAB) {
-    const tab = SessionTree.tabsByUid.get(destinationId)
-    return dropPosition === DropPosition.MID ? tab?.uid : tab?.parentUid
-  }
-  if (destinationType === DropType.NOTE) {
-    const note = SessionTree.notesByUid.get(destinationId)
-    return dropPosition === DropPosition.MID ? note?.uid : note?.parentUid
-  }
-  if (destinationType === DropType.SEPARATOR) {
-    const separator = SessionTree.separatorsByUid.get(destinationId)
-    return dropPosition === DropPosition.MID ? undefined : separator?.parentUid
-  }
-  return undefined
-}
-
-function getEffectiveDragType(items: TreeItem[]): DragType | null {
-  return memoForItems(items, 'dragType', () => computeEffectiveDragType(items))
-}
-
-function computeEffectiveDragType(items: TreeItem[]): DragType | null {
-  const hasWindow = items.some((item) => item.type === TreeItemType.WINDOW)
-  const hasTab = items.some((item) => item.type === TreeItemType.TAB)
-
-  if (hasWindow && hasTab) return null
-  if (hasTab) {
-    return DragType.TAB
-  }
-  if (hasWindow) return DragType.WINDOW
-  if (items.some((item) => item.type === TreeItemType.NOTE)) {
-    return DragType.NOTE
-  }
-  return DragType.SEPARATOR
-}
-
-/**
- * Determines whether a drop command should move dragged roots with descendants.
- *
- * @param {DragType} sourceType - Effective type of the dragged items.
- * @param {TreeItem[]} items - Dragged items in the current drag operation.
- * @returns {boolean} Whether descendants should be included in the move command.
- */
-export function shouldIncludeDescendantsForDrop(
-  sourceType: DragType,
-  items: TreeItem[],
-): boolean {
-  if (sourceType === DragType.SEPARATOR) return false
-  if (sourceType === DragType.WINDOW) return true
-  return shouldIncludeDescendantsForDraggedItems(items)
-}
-
-function shouldIncludeDescendantsForDraggedItems(items: TreeItem[]): boolean {
-  if (Settings.values.includeChildrenOfSelectedItems === 'always') return true
-  if (Settings.values.includeChildrenOfSelectedItems === 'never') return false
-
-  return items
-    .filter(
-      (item) =>
-        item.type === TreeItemType.TAB || item.type === TreeItemType.NOTE,
-    )
-    .some((item) => item.isParent && item.collapsed)
-}
-
-function includedDraggedNoteDescendantsContainWindow(
-  items: TreeItem[],
-): boolean {
-  return memoForItems(items, 'noteDescendantsContainWindow', () => {
-    if (draggedNotes(items).length === 0) return false
-    for (const uid of draggedNoteDescendantUids(items)) {
-      if (SessionTree.windowsByUid.has(uid)) return true
-    }
-    return false
-  })
-}
-
-/**
- * Checks whether any dragged item has the destination inside its descendant subtree.
- *
- * @param {TreeItem[]} items - Dragged items to inspect.
- * @param {UID} destinationId - UID of the current drop destination.
- * @returns {boolean} Whether the destination is a dragged descendant.
- */
-function includedDraggedDescendantsContainDestination(
-  items: TreeItem[],
-  destinationId: UID,
-): boolean {
-  return draggedDescendantUids(items).has(destinationId)
-}
-
-/** Descendants of the dragged items, including nested windows' children. */
-function draggedDescendantUids(items: TreeItem[]): Set<UID> {
-  return memoForItems(items, 'descendants', () =>
-    collectDescendantUids(items, true),
-  )
-}
-
-function draggedNotes(items: TreeItem[]): TreeItem[] {
-  return memoForItems(items, 'notes', () =>
-    items.filter((item) => item.type === TreeItemType.NOTE),
-  )
-}
-
-/** Descendants of the dragged notes, not counting nested windows' children. */
-function draggedNoteDescendantUids(items: TreeItem[]): Set<UID> {
-  return memoForItems(items, 'noteDescendants', () =>
-    collectDescendantUids(draggedNotes(items), false),
-  )
-}
-
-/**
- * Collects the descendant UIDs of every root in one pass over the foreground
- * tree. These checks run on every dragover event.
- *
- * A descendant is any later item in the same flat list with a deeper indent
- * than its root. A window root also owns all of its children, and with
- * includeNestedWindowChildren a window nested under a root brings its children.
- *
- * @param {readonly TreeItem[]} roots - Items whose descendants are collected.
- * @param {boolean} includeNestedWindowChildren - Whether nested windows contribute their children.
- * @returns {Set<UID>} Descendant UIDs of all roots, excluding the roots themselves unless nested under another root.
- */
-export function collectDescendantUids(
-  roots: readonly TreeItem[],
-  includeNestedWindowChildren: boolean,
-): Set<UID> {
-  const descendantUids = new Set<UID>()
-  if (roots.length === 0) return descendantUids
-  const rootUids = new Set(roots.map((item) => item.uid))
-  // Raw arrays: iterating the reactive proxies costs far more than the scan.
-  const topLevelItems = toRaw(SessionTree.reactiveItems.value) as TreeItem[]
-
-  const addWindowChildren = (window: TreeItem) => {
-    if (window.type !== TreeItemType.WINDOW) return
-    for (const child of toRaw(window.children)) descendantUids.add(child.uid)
-  }
-  const scanList = (list: readonly TreeItem[]) => {
-    let rootIndent: number | undefined
-    for (const item of list) {
-      const indent = item.indentLevel ?? 0
-      if (rootIndent !== undefined && indent <= rootIndent) {
-        rootIndent = undefined
-      }
-      if (rootIndent !== undefined) {
-        descendantUids.add(item.uid)
-        if (includeNestedWindowChildren) addWindowChildren(item)
-      } else if (rootUids.has(item.uid)) {
-        rootIndent = indent
-      }
-    }
-  }
-
-  scanList(topLevelItems)
-  for (const item of topLevelItems) {
-    if (item.type !== TreeItemType.WINDOW) continue
-    if (rootUids.has(item.uid)) addWindowChildren(item)
-    scanList(toRaw(item.children) as TreeItem[])
-  }
-  return descendantUids
-}
-
-interface ItemLocation {
-  item: TreeItem
-  children: TreeItem[]
-  index: number
-  parent?: UID
-}
-
-function findItemLocation(
-  children: TreeItem[],
-  uid: UID,
-): ItemLocation | undefined {
-  const index = children.findIndex((item) => item.uid === uid)
-  if (index !== -1) {
-    return {
-      item: children[index],
-      children,
-      index,
-      parent: children[index].parentUid,
-    }
-  }
-
-  for (const item of children) {
-    const nestedChildren =
-      item.type === TreeItemType.WINDOW ? (item.children as TreeItem[]) : []
-    const location = findItemLocation(nestedChildren, uid)
-    if (location) return location
-  }
-  return undefined
 }
 
 /**

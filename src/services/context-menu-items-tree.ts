@@ -12,7 +12,16 @@ import { toRaw } from 'vue'
 import {
   canDecreaseIndentSelectedItems,
   canIncreaseIndentSelectedItems,
+  getContextMenuTarget,
 } from '@/services/context-menu-actions'
+import { showNotification } from '@/services/notification-state'
+import {
+  copyTreeItems,
+  cutTreeItems,
+  getClipboardRejection,
+  pasteTreeItems,
+  planPaste,
+} from '@/services/tree-clipboard'
 
 function selectedItems() {
   return toRaw(Selection.selectedItems.value).map((selected) => selected.item)
@@ -61,6 +70,37 @@ export const contextMenuItemsTree: Record<string, () => ContextMenuItem> = {
     }
   },
 
+  cutTreeItem: () => {
+    const items = selectedItems()
+    return {
+      id: 'cutTreeItem',
+      label: i18n.t('cut'),
+      enabled: getClipboardRejection(items) === undefined,
+      action: () => notifyOnFailure(cutTreeItems(items)),
+    }
+  },
+
+  copyTreeItem: () => {
+    const items = selectedItems()
+    return {
+      id: 'copyTreeItem',
+      label: i18n.t('copy'),
+      enabled: getClipboardRejection(items) === undefined,
+      action: () => notifyOnFailure(copyTreeItems(items)),
+    }
+  },
+
+  pasteTreeItem: () => {
+    const target = getContextMenuTarget()
+    return {
+      id: 'pasteTreeItem',
+      label: i18n.t('paste'),
+      // Links on the system clipboard are only known once it is read.
+      enabled: planPaste(target).ok || Settings.values.pasteFromSystemClipboard,
+      action: () => void pasteTreeItems(target).then(notifyOnFailure),
+    }
+  },
+
   treeItemIndentIncrease: () => {
     const items = selectedItems()
     const uids = items.map((item) => item.uid)
@@ -84,4 +124,8 @@ export const contextMenuItemsTree: Record<string, () => ContextMenuItem> = {
       action: () => Messages.treeItemIndentDecrease(uids),
     }
   },
+}
+
+function notifyOnFailure(error: string | undefined): void {
+  if (error) showNotification(error)
 }

@@ -14,20 +14,7 @@ import {
   makeForegroundWindow,
   resetForegroundTree,
 } from '../helpers/foreground-tree-fixtures'
-
-function key(name: string): KeyboardEvent {
-  return {
-    key: name,
-    ctrlKey: false,
-    altKey: false,
-    metaKey: false,
-    shiftKey: false,
-    repeat: false,
-    isComposing: false,
-    defaultPrevented: false,
-    preventDefault: vi.fn(),
-  } as unknown as KeyboardEvent
-}
+import { keydown } from '../helpers/keyboard-events'
 
 function mouse(shiftKey: boolean): MouseEvent {
   return { ctrlKey: false, metaKey: false, shiftKey } as MouseEvent
@@ -82,7 +69,7 @@ describe('bulk Delete shortcut', () => {
 
     Selection.selectItem(note, SelectionType.NOTE, mouse(false))
     Selection.selectItem(lastNestedTab, SelectionType.TAB, mouse(true))
-    await handleTreeKeydown(key('Delete'), items)
+    await handleTreeKeydown(keydown('Delete'), items)
 
     expect(deleteTreeItems).toHaveBeenCalledExactlyOnceWith([
       'note',
@@ -103,7 +90,7 @@ describe('bulk Delete shortcut', () => {
     const tail = SessionTree.notesByUid.get('tail' as UID)!
 
     Selection.selectItem(tail, SelectionType.NOTE, mouse(false))
-    await handleTreeKeydown(key('Delete'), items)
+    await handleTreeKeydown(keydown('Delete'), items)
 
     expect(removeNote).toHaveBeenCalledExactlyOnceWith('tail')
     expect(deleteTreeItems).not.toHaveBeenCalled()

@@ -26,6 +26,7 @@ import { useSessionRowStateStores } from '@/services/session-row-state-stores'
 import { collectVisibleTreeItems } from '@/services/session-tree-rows'
 import * as ToolbarActions from '@/services/session-tree-toolbar-actions'
 import { Settings } from '@/services/settings'
+import { setupTreeClipboard } from '@/services/tree-clipboard'
 import { setupTreeKeyboard } from '@/services/tree-keyboard'
 import { createFrameTreeUpdateScheduler } from '@/services/tree-update-scheduler'
 import {
@@ -50,6 +51,7 @@ let unsubscribeFromTreeUpdates: (() => void) | undefined
 let removeRuntimeListener: (() => void) | undefined
 let removeContextMenuListener: (() => void) | undefined
 let removeKeyboardListener: (() => void) | undefined
+let removeClipboardListener: (() => void) | undefined
 let removeTabAttachedListener: (() => void) | undefined
 let isSessionTreeUnmounted = false
 
@@ -153,6 +155,7 @@ onMounted(async () => {
   Settings.setupSettingsUpdatedListener()
   removeContextMenuListener = ContextMenu.setupContextMenuLifecycle()
   removeKeyboardListener = setupTreeKeyboard(() => visibleTreeItems.value)
+  removeClipboardListener = setupTreeClipboard()
 
   await faviconService.init().then(async () => {
     const openTabs = await window.browser.tabs.query({})
@@ -241,6 +244,7 @@ onBeforeUnmount(() => {
   removeRuntimeListener?.()
   removeContextMenuListener?.()
   removeKeyboardListener?.()
+  removeClipboardListener?.()
   removeTabAttachedListener?.()
 })
 

@@ -852,6 +852,7 @@ export function moveTreeItems(
   targetWindowUid?: UID,
   copy: boolean = false,
   includeDescendants?: boolean,
+  matchCopiedTabStates?: boolean,
 ): Promise<void> {
   return sendActionCommand(
     {
@@ -862,6 +863,7 @@ export function moveTreeItems(
       targetWindowUid,
       copy,
       includeDescendants,
+      ...(matchCopiedTabStates ? { matchCopiedTabStates } : {}),
     } as Messages.MoveTreeItemsMessage,
     i18n.t('sessionFlowCouldNotMoveTheSelectedItems'),
   )

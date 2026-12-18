@@ -513,6 +513,7 @@ describe('drag-and-drop onDrop command path', () => {
       undefined,
       undefined,
       false,
+      true,
     )
   })
 
@@ -609,6 +610,7 @@ describe('drag-and-drop onDrop command path', () => {
       undefined,
       undefined,
       false,
+      true,
     )
   })
 
@@ -2010,6 +2012,7 @@ describe('drag-and-drop onDrop command path', () => {
       undefined,
       undefined,
       false,
+      true,
     )
     expect(moveTabs).not.toHaveBeenCalled()
     expect(moveWindows).not.toHaveBeenCalled()
@@ -2772,6 +2775,7 @@ describe('drag-and-drop onDrop command path', () => {
       note.uid,
       undefined,
       false,
+      true,
     )
   })
 
@@ -2806,6 +2810,7 @@ describe('drag-and-drop onDrop command path', () => {
       parentNote.uid,
       undefined,
       false,
+      true,
     )
   })
 

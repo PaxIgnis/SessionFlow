@@ -77,4 +77,23 @@ describe('keyboard mappings', () => {
     expect(settings.shortcutPin).toBe('')
     expect(normalizeSettings({}).shortcutActivate).toBe('Enter')
   })
+  it('gives a new shortcut its default key only when the user has not used that key', () => {
+    const settings = normalizeSettings({
+      shortcutDuplicate: 'Ctrl+C',
+      shortcutPin: '',
+    })
+    expect(settings.shortcutDuplicate).toBe('Ctrl+C')
+    expect(settings.shortcutCopy).toBe('')
+    expect(settings.shortcutCut).toBe('Ctrl+X')
+    expect(settings.shortcutPaste).toBe('Ctrl+V')
+  })
+  it('keeps a stored shortcut even when a default would clash with it', () => {
+    const settings = normalizeSettings({
+      shortcutCopy: 'Ctrl+C',
+      shortcutDuplicate: 'Ctrl+V',
+    })
+    expect(settings.shortcutCopy).toBe('Ctrl+C')
+    expect(settings.shortcutDuplicate).toBe('Ctrl+V')
+    expect(settings.shortcutPaste).toBe('')
+  })
 })

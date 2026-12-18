@@ -251,7 +251,7 @@ describe('startup lifecycle', () => {
       Settings: {
         values: { automaticSessionSnapshots: true },
         setupSettingsUpdatedListener,
-        setupFaviconPermissionRemovalListener: vi.fn(),
+        setupPermissionRemovalListener: vi.fn(),
       },
     }))
     vi.stubGlobal('defineBackground', (setup: () => void) => setup())
@@ -375,7 +375,7 @@ describe('startup lifecycle', () => {
       Settings: {
         values: settingsValues,
         setupSettingsUpdatedListener,
-        setupFaviconPermissionRemovalListener: vi.fn(),
+        setupPermissionRemovalListener: vi.fn(),
       },
     }))
     vi.stubGlobal('defineBackground', (setup: () => void) => setup())

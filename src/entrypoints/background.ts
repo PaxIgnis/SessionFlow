@@ -89,9 +89,7 @@ async function initializeBackground(): Promise<void> {
       console.error('Failed to update automatic backup settings:', error)
     }
   })
-  Settings.setupFaviconPermissionRemovalListener(
-    FaviconRefresh.handleSettingsUpdated,
-  )
+  Settings.setupPermissionRemovalListener(FaviconRefresh.handleSettingsUpdated)
 
   Actions.startSessionTreePersistence()
 

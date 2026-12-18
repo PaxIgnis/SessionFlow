@@ -141,6 +141,8 @@ export interface MoveTreeItemsMessage {
   targetWindowUid?: UID
   copy: boolean
   includeDescendants?: boolean
+  /** With copy: open each copied tab whose original is open. */
+  matchCopiedTabStates?: boolean
 }
 
 export interface MoveFirefoxNativeTabsMessage {

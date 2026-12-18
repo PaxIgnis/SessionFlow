@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { Tree } from '@/services/background-tree'
-import { collectDescendantUids } from '@/services/drag-and-drop-actions'
+import { collectDescendantUids } from '@/services/drop-target'
 import { SessionTree } from '@/services/foreground-tree'
 import { TreeItem, TreeItemType } from '@/types/session-tree'
 import { resetTree } from '../helpers/tree-fixtures'
