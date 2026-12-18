@@ -45,20 +45,38 @@ describe('clipboard settings UI', () => {
     })
   })
 
-  it('leaves the system clipboard off until turned on, which asks for access first', () => {
+  it('leaves the system clipboard alone until turned on', () => {
+    expect(DEFAULT_SETTINGS).toMatchObject({
+      copyToSystemClipboard: false,
+      pasteFromSystemClipboard: false,
+      systemClipboardFormat: 'url',
+      systemClipboardKeepHierarchy: true,
+    })
+  })
+
+  it.each([
+    ['copyToSystemClipboard', 'clipboardWrite'],
+    ['pasteFromSystemClipboard', 'clipboardRead'],
+  ])('asks for %s access before turning on %s', (setting, permission) => {
     const section = source(
       'entrypoints/options/components/settings.clipboard.vue',
     )
 
-    expect(DEFAULT_SETTINGS).toMatchObject({
-      copyToSystemClipboard: false,
-      systemClipboardFormat: 'url',
-      systemClipboardKeepHierarchy: true,
-    })
-    expect(section).toContain('@update="onCopyToSystemClipboardUpdate"')
+    expect(section).toContain(`v-model="Settings.values.${setting}"`)
+    expect(section).toMatch(
+      new RegExp(
+        `onClipboardAccessUpdate\\(\\s*'${setting}',\\s*'${permission}',`,
+      ),
+    )
     // The request must be the first thing awaited, inside the click.
     expect(section).toMatch(
-      /if \(value === true\) \{\s*(?:\/\/[^\n]*\s*)*const granted = await browser\.permissions\.request\(\{\s*permissions: \['clipboardWrite'\],/,
+      /if \(value === true\) \{\s*(?:\/\/[^\n]*\s*)*const granted = await browser\.permissions\.request\(\{\s*permissions: \[permission\],/,
+    )
+  })
+
+  it('lists clipboard read access as optional', () => {
+    expect(source('../wxt.config.ts')).toMatch(
+      /optional_permissions: \[\s*'clipboardRead',\s*'clipboardWrite',/,
     )
   })
 

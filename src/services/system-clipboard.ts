@@ -103,6 +103,54 @@ export async function mirrorToSystemClipboard(
   }
 }
 
+/**
+ * The system clipboard text just after the last cut or copy in the tree, once
+ * any write to it has finished. A different text later means something newer
+ * was copied elsewhere. Undefined when it is not known.
+ */
+let textAfterTreeCopy: Promise<string | undefined> = Promise.resolve(undefined)
+
+/**
+ * Notes what the system clipboard holds once a cut or copy has finished
+ * writing to it, to tell later whether something newer was copied elsewhere.
+ *
+ * @param {Promise<void>} written - Settles when the write, if any, is done.
+ */
+export function recordSystemClipboardAfterTreeCopy(
+  written: Promise<void>,
+): void {
+  textAfterTreeCopy = written.then(readSystemClipboardText)
+}
+
+/**
+ * The system clipboard text when it is newer than the last cut or copy in the
+ * tree: it changed since then, or nothing was cut or copied in the tree.
+ *
+ * @param {boolean} treeHasItems - Whether the tree clipboard holds items.
+ * @returns {Promise<string | undefined>} The newer text, or undefined when
+ *   the tree clipboard is newer or the system clipboard cannot be read.
+ */
+export async function newerSystemClipboardText(
+  treeHasItems: boolean,
+): Promise<string | undefined> {
+  // Read only after the record: a write still on its way is not newer.
+  const afterTreeCopy = await textAfterTreeCopy
+  const current = await readSystemClipboardText()
+  if (current === undefined || current === afterTreeCopy) return undefined
+  // Without a record to compare with, items in the tree clipboard win.
+  if (afterTreeCopy === undefined && treeHasItems) return undefined
+  return current
+}
+
+async function readSystemClipboardText(): Promise<string | undefined> {
+  try {
+    return await navigator.clipboard.readText()
+  } catch (error) {
+    console.error('Failed to read the system clipboard:', error)
+    return undefined
+  }
+}
+
 /** Rows that show in an outline: separators are left out. */
 function outlineRows(
   items: readonly TreeItem[],

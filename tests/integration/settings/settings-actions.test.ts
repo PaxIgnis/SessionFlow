@@ -523,6 +523,29 @@ describe('settings actions', () => {
     expect(Settings.values.fetchMissingFaviconsOnStartup).toBe(true)
   })
 
+  it('turns off pasting from the system clipboard when read access is revoked', async () => {
+    const storedSettings = {
+      ...DEFAULT_SETTINGS,
+      copyToSystemClipboard: true,
+      pasteFromSystemClipboard: true,
+    }
+    vi.mocked(browser.storage.local.get).mockResolvedValue({
+      settings: storedSettings,
+    })
+    const { loadSettingsFromStorage, setupPermissionRemovalListener } =
+      await import('@/services/settings-actions')
+    await loadSettingsFromStorage()
+    setupPermissionRemovalListener()
+
+    fakeBrowser.permissions.onRemoved.emit({ permissions: ['clipboardRead'] })
+
+    await vi.waitFor(() => {
+      expect(browser.storage.local.set).toHaveBeenLastCalledWith({
+        settings: { ...storedSettings, pasteFromSystemClipboard: false },
+      })
+    })
+  })
+
   it('turns off copying to the system clipboard in open pages', async () => {
     Settings.values.copyToSystemClipboard = true
     Settings.values.fetchMissingFaviconsOnStartup = true

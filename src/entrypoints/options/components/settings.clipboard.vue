@@ -9,14 +9,19 @@ const formatHasHierarchy = computed(() =>
   ['markdown', 'html'].includes(Settings.values.systemClipboardFormat),
 )
 
-async function onCopyToSystemClipboardUpdate(value: string | number | boolean) {
+/** Turning on a setting that needs clipboard access asks for it first. */
+async function onClipboardAccessUpdate(
+  setting: 'copyToSystemClipboard' | 'pasteFromSystemClipboard',
+  permission: 'clipboardWrite' | 'clipboardRead',
+  value: string | number | boolean,
+) {
   if (value === true) {
     // Firefox only allows permissions.request() from the click itself, so it
     // comes before anything else is awaited.
     const granted = await browser.permissions.request({
-      permissions: ['clipboardWrite'],
+      permissions: [permission],
     })
-    if (!granted) Settings.values.copyToSystemClipboard = false
+    if (!granted) Settings.values[setting] = false
   }
   await Settings.saveSettingsToStorage()
 }
@@ -55,11 +60,30 @@ async function onCopyToSystemClipboardUpdate(value: string | number | boolean) {
           @update="Settings.saveSettingsToStorage()"
         />
         <ToggleButton
+          :label="i18n.t('pasteLinksFromTheSystemClipboard')"
+          :description="i18n.t('pasteAddsLinksCopiedInOtherApps')"
+          v-model="Settings.values.pasteFromSystemClipboard"
+          :options="OPTIONS.boolean"
+          @update="
+            onClipboardAccessUpdate(
+              'pasteFromSystemClipboard',
+              'clipboardRead',
+              $event,
+            )
+          "
+        />
+        <ToggleButton
           :label="i18n.t('alsoCopyToTheSystemClipboard')"
           :description="i18n.t('letsYouPasteCutOrCopiedItemsIntoOtherApps')"
           v-model="Settings.values.copyToSystemClipboard"
           :options="OPTIONS.boolean"
-          @update="onCopyToSystemClipboardUpdate"
+          @update="
+            onClipboardAccessUpdate(
+              'copyToSystemClipboard',
+              'clipboardWrite',
+              $event,
+            )
+          "
         />
         <ToggleButton
           :label="i18n.t('systemClipboardFormat')"

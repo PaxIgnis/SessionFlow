@@ -63,6 +63,7 @@ export default defineConfig({
     ],
     optional_host_permissions: ['http://*/*', 'https://*/*'],
     optional_permissions: [
+      'clipboardRead',
       'clipboardWrite',
       'downloads',
       'http://*/*' as never,

@@ -25,6 +25,8 @@ const URL_SPECIFIC_SCHEMES = new Set([
   'about:',
   'chrome:',
   'file:',
+  'moz-extension:',
+  'view-source:',
 ])
 
 type FirefoxDataTransfer = DataTransfer & {
@@ -72,6 +74,45 @@ export function normalizeExternalDropItems(
     const title = typeof item.title === 'string' ? item.title.trim() : undefined
     return [{ url, ...(title ? { title } : {}) }]
   })
+}
+
+const MARKDOWN_LINK = /\[((?:\\.|[^\\\]])*)\]\(([^()\s]+)\)/gu
+const LIST_MARKER = /^(?:[-*+]|\d+\.)\s+/u
+
+/**
+ * Finds the links in text from the system clipboard. Reads Markdown links,
+ * and lines that are only a URL; a text line just before a URL line is its
+ * title, as in the Title and URL format. Other text is ignored.
+ *
+ * @param {string} text - Clipboard text.
+ * @returns {ExternalDropItem[]} The links, in order.
+ */
+export function parseClipboardLinks(text: string): ExternalDropItem[] {
+  const items: ExternalDropItem[] = []
+  let pendingTitle: string | undefined
+  for (const line of splitLines(text)) {
+    const markdownLinks = [...line.matchAll(MARKDOWN_LINK)].flatMap(
+      ([, label, href]) => {
+        const url = normalizeUrl(href, true)
+        const title = label.replace(/\\(.)/gu, '$1').trim()
+        return url ? [{ url, ...(title ? { title } : {}) }] : []
+      },
+    )
+    if (markdownLinks.length > 0) {
+      items.push(...markdownLinks)
+      pendingTitle = undefined
+      continue
+    }
+    const bare = line.replace(LIST_MARKER, '')
+    const url = normalizeUrl(bare, true)
+    if (url) {
+      items.push({ url, ...(pendingTitle ? { title: pendingTitle } : {}) })
+      pendingTitle = undefined
+    } else {
+      pendingTitle = bare
+    }
+  }
+  return items
 }
 
 function readPreferredUrlPayload(

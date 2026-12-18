@@ -98,6 +98,7 @@ export interface Settings extends KeyboardSettings {
   copyToSystemClipboard: boolean
   systemClipboardFormat: (typeof SETTINGS_TYPES.systemClipboardFormat)[number]
   systemClipboardKeepHierarchy: boolean
+  pasteFromSystemClipboard: boolean
 
   // Favicons
   cachePrivateTabFavicons: boolean

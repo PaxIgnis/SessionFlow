@@ -3,6 +3,7 @@ import {
   FIREFOX_TAB_DROP_TYPE,
   hasSupportedExternalDropType,
   normalizeExternalDropItems,
+  parseClipboardLinks,
   parseExternalDrop,
   SESSION_FLOW_DROP_TYPE,
 } from '@/services/external-drop'
@@ -207,6 +208,8 @@ describe('external drop parsing', () => {
             'file:///tmp/example.html',
             'about:config',
             'chrome://browser/content/browser.xhtml',
+            'moz-extension://5b1c7e2a/options.html',
+            'view-source:https://example.test/',
             'blob:https://example.test/id',
           ].join('\n'),
         },
@@ -217,6 +220,8 @@ describe('external drop parsing', () => {
       { url: 'file:///tmp/example.html' },
       { url: 'about:config' },
       { url: 'chrome://browser/content/browser.xhtml' },
+      { url: 'moz-extension://5b1c7e2a/options.html' },
+      { url: 'view-source:https://example.test/' },
     ])
   })
 
@@ -269,6 +274,7 @@ describe('external drop parsing', () => {
         { url: ' https://example.test ', title: ' First ' },
         { url: 'https://example.test/', title: 'Duplicate' },
         { url: 'file:///tmp/example.html' },
+        { url: 'moz-extension://5b1c7e2a/options.html' },
         { url: 'javascript:alert(1)' },
         { url: 'not a URL' },
         { url: 42, title: null } as unknown as {
@@ -280,6 +286,7 @@ describe('external drop parsing', () => {
       { url: 'https://example.test/', title: 'First' },
       { url: 'https://example.test/', title: 'Duplicate' },
       { url: 'file:///tmp/example.html' },
+      { url: 'moz-extension://5b1c7e2a/options.html' },
     ])
   })
 
@@ -307,5 +314,81 @@ describe('external drop parsing', () => {
         { url: 'https://escape.example/%ZZ' },
       ]),
     ).toEqual([{ url: 'https://valid.example/path' }])
+  })
+})
+
+describe('links in system clipboard text', () => {
+  it('reads one URL per line', () => {
+    expect(
+      parseClipboardLinks('https://a.test/\r\n\nhttps://b.test/path\n'),
+    ).toEqual([{ url: 'https://a.test/' }, { url: 'https://b.test/path' }])
+  })
+
+  it('takes the line before a URL as its title', () => {
+    expect(
+      parseClipboardLinks(
+        'Mine ~ Page A\nhttps://a.test/\n\nPage B\nhttps://b.test/',
+      ),
+    ).toEqual([
+      { url: 'https://a.test/', title: 'Mine ~ Page A' },
+      { url: 'https://b.test/', title: 'Page B' },
+    ])
+  })
+
+  it('reads Markdown links, with their escapes, and skips other rows', () => {
+    expect(
+      parseClipboardLinks(
+        [
+          '- **Research**',
+          '  - [Parent \\[docs\\]](https://a.test/x%20%28b%29)',
+          '    - [Child](https://b.test/) and [Other](https://c.test/)',
+          '  - Read \\*later\\*',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      { url: 'https://a.test/x%20%28b%29', title: 'Parent [docs]' },
+      { url: 'https://b.test/', title: 'Child' },
+      { url: 'https://c.test/', title: 'Other' },
+    ])
+  })
+
+  it('drops the list bullet from a title line', () => {
+    expect(parseClipboardLinks('- Page\n- https://a.test/')).toEqual([
+      { url: 'https://a.test/', title: 'Page' },
+    ])
+  })
+
+  it('reads bare URLs in a list', () => {
+    expect(
+      parseClipboardLinks('- https://a.test/\n1. https://b.test/'),
+    ).toEqual([{ url: 'https://a.test/' }, { url: 'https://b.test/' }])
+  })
+
+  it('reads extension and view-source URLs', () => {
+    expect(
+      parseClipboardLinks(
+        [
+          'Options',
+          'moz-extension://5b1c7e2a/options.html',
+          '- [Source](view-source:https://a.test/)',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      { url: 'moz-extension://5b1c7e2a/options.html', title: 'Options' },
+      { url: 'view-source:https://a.test/', title: 'Source' },
+    ])
+  })
+
+  it('ignores prose, script URLs and URLs with credentials', () => {
+    expect(
+      parseClipboardLinks(
+        [
+          'See https://a.test/ for more',
+          'javascript:alert(1)',
+          'https://user:secret@b.test/',
+          '[click](javascript:alert(1))',
+        ].join('\n'),
+      ),
+    ).toEqual([])
   })
 })

@@ -95,7 +95,8 @@ export const contextMenuItemsTree: Record<string, () => ContextMenuItem> = {
     return {
       id: 'pasteTreeItem',
       label: i18n.t('paste'),
-      enabled: planPaste(target).ok,
+      // Links on the system clipboard are only known once it is read.
+      enabled: planPaste(target).ok || Settings.values.pasteFromSystemClipboard,
       action: () => void pasteTreeItems(target).then(notifyOnFailure),
     }
   },

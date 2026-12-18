@@ -1,23 +1,31 @@
 import {
   collectDescendantUids,
   getEffectiveDragType,
+  getTabDropDestination,
   getTreeItem,
   isValidDropTarget,
   resolveDropCommand,
   type DropCommand,
 } from '@/services/drop-target'
+import { parseClipboardLinks } from '@/services/external-drop'
 import * as Messages from '@/services/foreground-messages'
 import { SessionTree } from '@/services/foreground-tree'
 import { i18n } from '@/services/i18n'
 import { getLogicalTreeOrder } from '@/services/selection-actions'
 import { Settings } from '@/services/settings'
-import { mirrorToSystemClipboard } from '@/services/system-clipboard'
+import {
+  mirrorToSystemClipboard,
+  newerSystemClipboardText,
+  recordSystemClipboardAfterTreeCopy,
+} from '@/services/system-clipboard'
+import type { ExternalDropItem } from '@/types/external-drop'
 import {
   DragType,
   DropPosition,
   DropType,
   TreeItem,
   TreeItemType,
+  type Window,
 } from '@/types/session-tree'
 import { computed, reactive, shallowReactive } from 'vue'
 
@@ -162,10 +170,8 @@ export function planPaste(target: PasteTarget): PastePlan {
   if (!command) return { ok: false, error: i18n.t('cannotPasteHere') }
 
   if (
-    destination.destinationType === DropType.WINDOW &&
     destination.dropPosition === DropPosition.MID &&
-    Settings.values.pasteTabsIntoWindowPosition === 'bottom' &&
-    target?.type === TreeItemType.WINDOW
+    pastesAtWindowBottom(target)
   ) {
     command.targetIndex = target.children.length
   }
@@ -182,6 +188,14 @@ export function planPaste(target: PasteTarget): PastePlan {
 export async function pasteTreeItems(
   target: PasteTarget,
 ): Promise<string | undefined> {
+  if (Settings.values.pasteFromSystemClipboard) {
+    const text = await newerSystemClipboardText(getClipboardItems().length > 0)
+    if (text !== undefined) {
+      // Something newer was copied elsewhere: it replaces the tree clipboard.
+      clearTreeClipboard()
+      return pasteLinks(parseClipboardLinks(text), target)
+    }
+  }
   const plan = planPaste(target)
   if (!plan.ok) return plan.error
 
@@ -237,12 +251,79 @@ function setClipboard(
   TreeClipboard.includeDescendants = includeDescendants(roots)
   const rowUids = clipboardRowUids()
   flashRows(rowUids)
-  if (Settings.values.copyToSystemClipboard) {
-    void mirrorToSystemClipboard(
-      getLogicalTreeOrder().filter((item) => rowUids.has(item.uid)),
-    )
+  const written = Settings.values.copyToSystemClipboard
+    ? mirrorToSystemClipboard(
+        getLogicalTreeOrder().filter((item) => rowUids.has(item.uid)),
+      )
+    : Promise.resolve()
+  if (Settings.values.pasteFromSystemClipboard) {
+    recordSystemClipboardAfterTreeCopy(written)
   }
   return undefined
+}
+
+/**
+ * Empties the tree clipboard when something newer was copied elsewhere, so a
+ * cut stops showing as pending. A cut or copy made meanwhile is kept.
+ */
+export async function dropOutdatedTreeClipboard(): Promise<void> {
+  if (!Settings.values.pasteFromSystemClipboard || !TreeClipboard.mode) return
+  const uids = TreeClipboard.uids
+  const newer = await newerSystemClipboardText(true)
+  if (newer !== undefined && TreeClipboard.uids === uids) clearTreeClipboard()
+}
+
+/**
+ * Checks the system clipboard whenever the page gets focus back, as the user
+ * may have copied something in another app.
+ *
+ * @returns {() => void} Removes the listener.
+ */
+export function setupTreeClipboard(): () => void {
+  const listener = () => void dropOutdatedTreeClipboard()
+  window.addEventListener('focus', listener)
+  return () => window.removeEventListener('focus', listener)
+}
+
+/**
+ * Adds links as saved tabs where tabs from the tree clipboard would go.
+ *
+ * @param {ExternalDropItem[]} links - Links read from the system clipboard.
+ * @param {PasteTarget} target - Item to paste below, or null for the tree end.
+ * @returns {Promise<string | undefined>} Why nothing was pasted, if it was not.
+ */
+async function pasteLinks(
+  links: ExternalDropItem[],
+  target: PasteTarget,
+): Promise<string | undefined> {
+  if (links.length === 0) return i18n.t('theClipboardHasNoLinksToPaste')
+  const { destinationType, destinationUid, dropPosition } = pasteDestination(
+    target,
+    DragType.TAB,
+  )
+  const destination = getTabDropDestination(
+    destinationType,
+    destinationUid,
+    dropPosition,
+  )
+  if (!destination) return i18n.t('cannotPasteHere')
+  await Messages.importExternalUrls(
+    links,
+    pastesAtWindowBottom(target)
+      ? target.children.length
+      : destination.dropIndex,
+    destination.dropParentUid,
+    destination.targetWindowUid,
+  )
+  return undefined
+}
+
+/** Tabs pasted onto a window go to its bottom, unless set to go to the top. */
+function pastesAtWindowBottom(target: PasteTarget): target is Window {
+  return (
+    target?.type === TreeItemType.WINDOW &&
+    Settings.values.pasteTabsIntoWindowPosition === 'bottom'
+  )
 }
 
 /**

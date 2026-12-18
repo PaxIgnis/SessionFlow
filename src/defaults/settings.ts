@@ -96,6 +96,7 @@ export const DEFAULT_SETTINGS: Settings = {
   copyToSystemClipboard: false,
   systemClipboardFormat: 'url',
   systemClipboardKeepHierarchy: true,
+  pasteFromSystemClipboard: false,
 
   // Favicons
   cachePrivateTabFavicons: false,

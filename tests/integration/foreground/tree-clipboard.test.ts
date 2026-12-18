@@ -10,10 +10,12 @@ import {
   copyTreeItems,
   cutRowUids,
   cutTreeItems,
+  dropOutdatedTreeClipboard,
   pasteTreeItems,
   planPaste,
   TreeClipboard,
 } from '@/services/tree-clipboard'
+import { recordSystemClipboardAfterTreeCopy } from '@/services/system-clipboard'
 import { handleTreeKeydown, selectKeyboardItem } from '@/services/tree-keyboard'
 import { SelectionType, State, TreeItem } from '@/types/session-tree'
 import {
@@ -27,12 +29,18 @@ import { keydown } from '../../helpers/keyboard-events'
 const moveTreeItems = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]) => undefined),
 )
+const importExternalUrls = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+)
 const showNotification = vi.hoisted(() => vi.fn())
 const contextMenuTarget = vi.hoisted(() => ({
   current: null as TreeItem | null,
 }))
 
-vi.mock('@/services/foreground-messages', () => ({ moveTreeItems }))
+vi.mock('@/services/foreground-messages', () => ({
+  moveTreeItems,
+  importExternalUrls,
+}))
 vi.mock('@/services/notification-state', () => ({ showNotification }))
 vi.mock('@/services/context-menu-actions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/context-menu-actions')>()),
@@ -292,6 +300,15 @@ describe('clipboard context menu items', () => {
     expect(contextMenuItemsTree.cutTreeItem().enabled).toBe(false)
     expect(contextMenuItemsTree.copyTreeItem().enabled).toBe(false)
     expect(contextMenuItemsTree.pasteTreeItem().enabled).toBe(false)
+  })
+
+  it('enables paste with an empty clipboard when links may be on the system clipboard', async () => {
+    setUpTree()
+    const { contextMenuItemsTree } =
+      await import('@/services/context-menu-items-tree')
+    Settings.values.pasteFromSystemClipboard = true
+
+    expect(contextMenuItemsTree.pasteTreeItem().enabled).toBe(true)
   })
 
   it('offers paste in every menu and only paste in the panel menu', async () => {
@@ -588,5 +605,181 @@ describe('mirroring to the system clipboard', () => {
       )
     })
     consoleError.mockRestore()
+  })
+})
+
+describe('pasting from the system clipboard', () => {
+  /** A system clipboard whose text the test can change, like another app. */
+  function systemClipboard(initial: string) {
+    const clipboard = {
+      text: initial,
+      readText: vi.fn(async () => clipboard.text),
+      writeText: vi.fn(async (text: string) => {
+        clipboard.text = text
+      }),
+    }
+    vi.stubGlobal('navigator', { clipboard })
+    return clipboard
+  }
+
+  async function flushPromises() {
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+  }
+
+  beforeEach(async () => {
+    // Forget the record of earlier tests: an unreadable clipboard records
+    // nothing.
+    vi.stubGlobal('navigator', {
+      clipboard: { readText: async () => undefined },
+    })
+    recordSystemClipboardAfterTreeCopy(Promise.resolve())
+    await flushPromises()
+    Settings.values.pasteFromSystemClipboard = true
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('pastes links copied elsewhere after a tree copy, and drops the tree clipboard', async () => {
+    const { tab, windowB } = setUpTree()
+    const clipboard = systemClipboard('old text')
+
+    copyTreeItems([tab('tab-a1')])
+    await flushPromises()
+    clipboard.text = 'Page\nhttps://elsewhere.test/'
+    expect(await pasteTreeItems(tab('tab-b1'))).toBeUndefined()
+
+    expect(moveTreeItems).not.toHaveBeenCalled()
+    expect(importExternalUrls).toHaveBeenCalledWith(
+      [{ url: 'https://elsewhere.test/', title: 'Page' }],
+      1,
+      undefined,
+      windowB.uid,
+    )
+    expect(TreeClipboard.mode).toBeNull()
+  })
+
+  it('pastes the tree clipboard while the system clipboard is unchanged', async () => {
+    const { tab } = setUpTree()
+    systemClipboard('https://unchanged.test/')
+
+    copyTreeItems([tab('tab-a1')])
+    await flushPromises()
+    await pasteTreeItems(tab('tab-b1'))
+
+    expect(importExternalUrls).not.toHaveBeenCalled()
+    expect(moveTreeItems).toHaveBeenCalledOnce()
+  })
+
+  it('compares with what a cut or copy wrote to the system clipboard', async () => {
+    const { tab } = setUpTree()
+    const clipboard = systemClipboard('old text')
+    Settings.values.copyToSystemClipboard = true
+
+    copyTreeItems([tab('tab-a1')])
+    // Paste right away, before the write and the record have settled.
+    await pasteTreeItems(tab('tab-b1'))
+
+    expect(clipboard.writeText).toHaveBeenCalled()
+    expect(importExternalUrls).not.toHaveBeenCalled()
+    expect(moveTreeItems).toHaveBeenCalledOnce()
+  })
+
+  it('does not paste a cut again as links once it has been moved', async () => {
+    const { tab } = setUpTree()
+    systemClipboard('https://unchanged.test/')
+
+    cutTreeItems([tab('tab-a1')])
+    await flushPromises()
+    await pasteTreeItems(tab('tab-b1'))
+    expect(await pasteTreeItems(tab('tab-b2'))).toBe(
+      'There is nothing to paste.',
+    )
+    expect(importExternalUrls).not.toHaveBeenCalled()
+  })
+
+  it('pastes links at the bottom of a window, or the tree end, with nothing cut or copied', async () => {
+    const { windowA, windowB } = setUpTree()
+    systemClipboard('https://a.test/')
+
+    await pasteTreeItems(windowA)
+    expect(importExternalUrls).toHaveBeenLastCalledWith(
+      [{ url: 'https://a.test/' }],
+      windowA.children.length,
+      undefined,
+      windowA.uid,
+    )
+
+    await pasteTreeItems(null)
+    expect(importExternalUrls).toHaveBeenLastCalledWith(
+      [{ url: 'https://a.test/' }],
+      windowB.children.length,
+      undefined,
+      windowB.uid,
+    )
+  })
+
+  it('says so when the newer text has no links', async () => {
+    const { tab } = setUpTree()
+    systemClipboard('just words')
+
+    expect(await pasteTreeItems(tab('tab-b1'))).toBe(
+      'The clipboard has no links to paste.',
+    )
+    expect(importExternalUrls).not.toHaveBeenCalled()
+  })
+
+  it('keeps the tree clipboard when the system clipboard cannot be read', async () => {
+    const { tab } = setUpTree()
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('navigator', {
+      clipboard: { readText: vi.fn(async () => Promise.reject(new Error())) },
+    })
+
+    copyTreeItems([tab('tab-a1')])
+    await pasteTreeItems(tab('tab-b1'))
+
+    expect(moveTreeItems).toHaveBeenCalledOnce()
+    consoleError.mockRestore()
+  })
+
+  it('never reads the system clipboard while turned off', async () => {
+    const { tab } = setUpTree()
+    const clipboard = systemClipboard('https://a.test/')
+    Settings.values.pasteFromSystemClipboard = false
+
+    copyTreeItems([tab('tab-a1')])
+    await pasteTreeItems(tab('tab-b1'))
+
+    expect(clipboard.readText).not.toHaveBeenCalled()
+    expect(moveTreeItems).toHaveBeenCalledOnce()
+  })
+
+  it('drops a pending cut when the page regains focus after a copy elsewhere', async () => {
+    const { tab } = setUpTree()
+    const clipboard = systemClipboard('old text')
+
+    cutTreeItems([tab('tab-a1')])
+    await flushPromises()
+    await dropOutdatedTreeClipboard()
+    expect(TreeClipboard.mode).toBe('cut')
+
+    clipboard.text = 'https://elsewhere.test/'
+    await dropOutdatedTreeClipboard()
+    expect(TreeClipboard.mode).toBeNull()
+  })
+
+  it('keeps a cut made while the focus check was reading', async () => {
+    const { tab } = setUpTree()
+    const clipboard = systemClipboard('old text')
+    cutTreeItems([tab('tab-a1')])
+    await flushPromises()
+    clipboard.text = 'https://elsewhere.test/'
+
+    const check = dropOutdatedTreeClipboard()
+    cutTreeItems([tab('tab-b1')])
+    await check
+
+    expect(TreeClipboard).toMatchObject({ mode: 'cut', uids: ['tab-b1'] })
   })
 })

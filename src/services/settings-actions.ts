@@ -180,8 +180,22 @@ function removesFaviconAccess(removed: RemovedPermissions): boolean {
   )
 }
 
-function removesClipboardWrite(removed: RemovedPermissions): boolean {
-  return !!removed.permissions?.includes('clipboardWrite')
+type ClipboardSetting = 'copyToSystemClipboard' | 'pasteFromSystemClipboard'
+
+/** Each optional clipboard permission and the setting that needs it. */
+const CLIPBOARD_PERMISSION_SETTINGS: Record<string, ClipboardSetting> = {
+  clipboardRead: 'pasteFromSystemClipboard',
+  clipboardWrite: 'copyToSystemClipboard',
+}
+
+function removedClipboardSettings(
+  removed: RemovedPermissions,
+): ClipboardSetting[] {
+  return (removed.permissions ?? []).flatMap((permission) =>
+    Object.hasOwn(CLIPBOARD_PERMISSION_SETTINGS, permission)
+      ? [CLIPBOARD_PERMISSION_SETTINGS[permission]]
+      : [],
+  )
 }
 
 /** Turns off the settings that need a permission Firefox no longer grants. */
@@ -192,8 +206,8 @@ function disableSettingsForRemovedPermissions(
     SettingsValues.values.fetchMissingFaviconsOnStartup = false
     SettingsValues.values.refreshFaviconsAfterPeriodOfTime = false
   }
-  if (removesClipboardWrite(removed)) {
-    SettingsValues.values.copyToSystemClipboard = false
+  for (const setting of removedClipboardSettings(removed)) {
+    SettingsValues.values[setting] = false
   }
 }
 
@@ -372,7 +386,10 @@ export function setupPermissionRemovalListener(
   permissionListenerApis.add(permissions)
 
   permissions.onRemoved.addListener((removed) => {
-    if (!removesFaviconAccess(removed) && !removesClipboardWrite(removed)) {
+    if (
+      !removesFaviconAccess(removed) &&
+      removedClipboardSettings(removed).length === 0
+    ) {
       return
     }
     settingsUpdateQueue = settingsUpdateQueue.then(async () => {
