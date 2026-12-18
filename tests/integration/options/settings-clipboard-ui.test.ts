@@ -23,6 +23,7 @@ describe('clipboard settings UI', () => {
     'clipboardIncludeChildren',
     'pastedCopyState',
     'pasteTabsIntoWindowPosition',
+    'systemClipboardFormat',
   ] as const)('binds %s to its options', (key) => {
     const section = source(
       'entrypoints/options/components/settings.clipboard.vue',
@@ -42,5 +43,36 @@ describe('clipboard settings UI', () => {
       pastedCopyState: 'saved',
       pasteTabsIntoWindowPosition: 'bottom',
     })
+  })
+
+  it('leaves the system clipboard off until turned on, which asks for access first', () => {
+    const section = source(
+      'entrypoints/options/components/settings.clipboard.vue',
+    )
+
+    expect(DEFAULT_SETTINGS).toMatchObject({
+      copyToSystemClipboard: false,
+      systemClipboardFormat: 'url',
+      systemClipboardKeepHierarchy: true,
+    })
+    expect(section).toContain('@update="onCopyToSystemClipboardUpdate"')
+    // The request must be the first thing awaited, inside the click.
+    expect(section).toMatch(
+      /if \(value === true\) \{\s*(?:\/\/[^\n]*\s*)*const granted = await browser\.permissions\.request\(\{\s*permissions: \['clipboardWrite'\],/,
+    )
+  })
+
+  it('offers indentation only for Markdown and HTML', () => {
+    const section = source(
+      'entrypoints/options/components/settings.clipboard.vue',
+    )
+
+    expect(section).toContain(
+      "['markdown', 'html'].includes(Settings.values.systemClipboardFormat)",
+    )
+    expect(section).toContain(':inert="!formatHasHierarchy"')
+    expect(section).toContain(
+      'v-model="Settings.values.systemClipboardKeepHierarchy"',
+    )
   })
 })

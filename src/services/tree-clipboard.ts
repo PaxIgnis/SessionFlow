@@ -11,6 +11,7 @@ import { SessionTree } from '@/services/foreground-tree'
 import { i18n } from '@/services/i18n'
 import { getLogicalTreeOrder } from '@/services/selection-actions'
 import { Settings } from '@/services/settings'
+import { mirrorToSystemClipboard } from '@/services/system-clipboard'
 import {
   DragType,
   DropPosition,
@@ -215,9 +216,9 @@ function clipboardRowUids(): Set<UID> {
 }
 
 /** Briefly highlights the rows just cut or copied. */
-function flashClipboardItems(): void {
+function flashRows(rowUids: ReadonlySet<UID>): void {
   clearTimeout(clipboardFlashTimer)
-  ClipboardFlash.uids = clipboardRowUids()
+  ClipboardFlash.uids = rowUids
   ClipboardFlash.generation++
   clipboardFlashTimer = setTimeout(() => {
     ClipboardFlash.uids = new Set()
@@ -234,7 +235,13 @@ function setClipboard(
   TreeClipboard.mode = mode
   TreeClipboard.uids = roots.map((item) => item.uid)
   TreeClipboard.includeDescendants = includeDescendants(roots)
-  flashClipboardItems()
+  const rowUids = clipboardRowUids()
+  flashRows(rowUids)
+  if (Settings.values.copyToSystemClipboard) {
+    void mirrorToSystemClipboard(
+      getLogicalTreeOrder().filter((item) => rowUids.has(item.uid)),
+    )
+  }
   return undefined
 }
 

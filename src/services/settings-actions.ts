@@ -34,7 +34,7 @@ export const NUMERIC_SETTING_BOUNDS: Partial<
   automaticBackupKeepCount: { min: 1, max: 50 },
 }
 const FAVICON_PERMISSION_ORIGINS = new Set(['http://*/*', 'https://*/*'])
-const FAVICON_PERMISSION_REMOVED_MESSAGE = 'faviconPermissionsRemoved'
+const PERMISSIONS_REMOVED_MESSAGE = 'permissionsRemoved'
 const permissionListenerApis = new WeakSet<object>()
 
 type InvalidSettingReporter = (key: string, error: Error) => void
@@ -169,9 +169,32 @@ function applySettingsPreservingLiveEdits(
   Object.assign(SettingsValues.values, next)
 }
 
-function disableFaviconPermissionSettings(): void {
-  SettingsValues.values.fetchMissingFaviconsOnStartup = false
-  SettingsValues.values.refreshFaviconsAfterPeriodOfTime = false
+interface RemovedPermissions {
+  origins?: string[]
+  permissions?: string[]
+}
+
+function removesFaviconAccess(removed: RemovedPermissions): boolean {
+  return !!removed.origins?.some((origin) =>
+    FAVICON_PERMISSION_ORIGINS.has(origin),
+  )
+}
+
+function removesClipboardWrite(removed: RemovedPermissions): boolean {
+  return !!removed.permissions?.includes('clipboardWrite')
+}
+
+/** Turns off the settings that need a permission Firefox no longer grants. */
+function disableSettingsForRemovedPermissions(
+  removed: RemovedPermissions,
+): void {
+  if (removesFaviconAccess(removed)) {
+    SettingsValues.values.fetchMissingFaviconsOnStartup = false
+    SettingsValues.values.refreshFaviconsAfterPeriodOfTime = false
+  }
+  if (removesClipboardWrite(removed)) {
+    SettingsValues.values.copyToSystemClipboard = false
+  }
 }
 
 function contextualError(message: string, error: unknown): Error {
@@ -307,7 +330,7 @@ export function setupSettingsUpdatedListener(
   browser.runtime.onMessage.addListener((message) => {
     if (
       message.type !== 'settingsUpdated' &&
-      message.type !== FAVICON_PERMISSION_REMOVED_MESSAGE
+      message.type !== PERMISSIONS_REMOVED_MESSAGE
     ) {
       return
     }
@@ -321,7 +344,7 @@ export function setupSettingsUpdatedListener(
           return
         }
       } else {
-        disableFaviconPermissionSettings()
+        disableSettingsForRemovedPermissions(message.removed ?? {})
       }
 
       try {
@@ -333,39 +356,38 @@ export function setupSettingsUpdatedListener(
   })
 }
 
-export function setupFaviconPermissionRemovalListener(
+/**
+ * Turns settings off when the user takes away the permission they need, in
+ * this context and every open page.
+ */
+export function setupPermissionRemovalListener(
   onPermissionRemoved?: () => void | Promise<void>,
 ): void {
   const permissions = browser.permissions as typeof browser.permissions & {
     onRemoved?: {
-      addListener: (listener: (removed: { origins?: string[] }) => void) => void
+      addListener: (listener: (removed: RemovedPermissions) => void) => void
     }
   }
   if (!permissions.onRemoved || permissionListenerApis.has(permissions)) return
   permissionListenerApis.add(permissions)
 
   permissions.onRemoved.addListener((removed) => {
-    if (
-      !removed.origins?.some((origin) => FAVICON_PERMISSION_ORIGINS.has(origin))
-    ) {
+    if (!removesFaviconAccess(removed) && !removesClipboardWrite(removed)) {
       return
     }
     settingsUpdateQueue = settingsUpdateQueue.then(async () => {
-      disableFaviconPermissionSettings()
+      disableSettingsForRemovedPermissions(removed)
       void browser.runtime
-        .sendMessage({ type: FAVICON_PERMISSION_REMOVED_MESSAGE })
+        .sendMessage({ type: PERMISSIONS_REMOVED_MESSAGE, removed })
         .catch((error) => {
-          console.error(
-            'Failed to broadcast favicon permission removal:',
-            error,
-          )
+          console.error('Failed to broadcast permission removal:', error)
         })
       try {
         await saveSettingsToStorage()
       } catch (error) {
-        disableFaviconPermissionSettings()
+        disableSettingsForRemovedPermissions(removed)
         console.error(
-          'Failed to disable favicon settings after permission removal:',
+          'Failed to turn off settings after permission removal:',
           error,
         )
       }
@@ -373,7 +395,7 @@ export function setupFaviconPermissionRemovalListener(
       try {
         await onPermissionRemoved?.()
       } catch (error) {
-        console.error('Failed to apply favicon permission removal:', error)
+        console.error('Failed to apply permission removal:', error)
       }
     })
   })

@@ -152,7 +152,7 @@ export interface FakeBrowser {
     setWindowValue: ReturnType<typeof vi.fn>
   }
   permissions: {
-    onRemoved: FakeEvent<[{ origins?: string[] }]>
+    onRemoved: FakeEvent<[{ origins?: string[]; permissions?: string[] }]>
     contains: ReturnType<typeof vi.fn>
     request: ReturnType<typeof vi.fn>
   }
@@ -299,7 +299,9 @@ export function installFakeBrowser(): FakeBrowser {
       setWindowValue: vi.fn().mockResolvedValue(undefined),
     },
     permissions: {
-      onRemoved: new FakeEvent<[{ origins?: string[] }]>(),
+      onRemoved: new FakeEvent<
+        [{ origins?: string[]; permissions?: string[] }]
+      >(),
       contains: vi.fn().mockResolvedValue(false),
       request: vi.fn().mockResolvedValue(false),
     },

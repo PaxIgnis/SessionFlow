@@ -475,10 +475,10 @@ describe('settings actions', () => {
     vi.mocked(browser.storage.local.get).mockResolvedValue({
       settings: storedSettings,
     })
-    const { loadSettingsFromStorage, setupFaviconPermissionRemovalListener } =
+    const { loadSettingsFromStorage, setupPermissionRemovalListener } =
       await import('@/services/settings-actions')
     await loadSettingsFromStorage()
-    setupFaviconPermissionRemovalListener()
+    setupPermissionRemovalListener()
 
     fakeBrowser.permissions.onRemoved.emit({ origins: ['https://*/*'] })
 
@@ -499,12 +499,57 @@ describe('settings actions', () => {
     })
   })
 
-  it('ignores removal of unrelated optional permissions', async () => {
-    const { setupFaviconPermissionRemovalListener } =
+  it('turns off copying to the system clipboard when clipboard access is revoked', async () => {
+    const storedSettings = {
+      ...DEFAULT_SETTINGS,
+      copyToSystemClipboard: true,
+      fetchMissingFaviconsOnStartup: true,
+    }
+    vi.mocked(browser.storage.local.get).mockResolvedValue({
+      settings: storedSettings,
+    })
+    const { loadSettingsFromStorage, setupPermissionRemovalListener } =
       await import('@/services/settings-actions')
-    setupFaviconPermissionRemovalListener()
+    await loadSettingsFromStorage()
+    setupPermissionRemovalListener()
 
-    fakeBrowser.permissions.onRemoved.emit({ origins: ['file:///*'] })
+    fakeBrowser.permissions.onRemoved.emit({ permissions: ['clipboardWrite'] })
+
+    await vi.waitFor(() => {
+      expect(browser.storage.local.set).toHaveBeenLastCalledWith({
+        settings: { ...storedSettings, copyToSystemClipboard: false },
+      })
+    })
+    expect(Settings.values.fetchMissingFaviconsOnStartup).toBe(true)
+  })
+
+  it('turns off copying to the system clipboard in open pages', async () => {
+    Settings.values.copyToSystemClipboard = true
+    Settings.values.fetchMissingFaviconsOnStartup = true
+    const { setupSettingsUpdatedListener } =
+      await import('@/services/settings-actions')
+    setupSettingsUpdatedListener()
+
+    fakeBrowser.runtime.onMessage.emit({
+      type: 'permissionsRemoved',
+      removed: { permissions: ['clipboardWrite'] },
+    })
+
+    await vi.waitFor(() => {
+      expect(Settings.values.copyToSystemClipboard).toBe(false)
+    })
+    expect(Settings.values.fetchMissingFaviconsOnStartup).toBe(true)
+  })
+
+  it('ignores removal of unrelated optional permissions', async () => {
+    const { setupPermissionRemovalListener } =
+      await import('@/services/settings-actions')
+    setupPermissionRemovalListener()
+
+    fakeBrowser.permissions.onRemoved.emit({
+      origins: ['file:///*'],
+      permissions: ['downloads'],
+    })
     await Promise.resolve()
 
     expect(browser.storage.local.set).not.toHaveBeenCalled()
@@ -527,16 +572,16 @@ describe('settings actions', () => {
       expect(Settings.values.fetchMissingFaviconsOnStartup).toBe(false)
       expect(Settings.values.refreshFaviconsAfterPeriodOfTime).toBe(false)
     })
-    const { loadSettingsFromStorage, setupFaviconPermissionRemovalListener } =
+    const { loadSettingsFromStorage, setupPermissionRemovalListener } =
       await import('@/services/settings-actions')
     await loadSettingsFromStorage()
-    setupFaviconPermissionRemovalListener(onPermissionRemoved)
+    setupPermissionRemovalListener(onPermissionRemoved)
 
     fakeBrowser.permissions.onRemoved.emit({ origins: ['http://*/*'] })
 
     await vi.waitFor(() => {
       expect(consoleError).toHaveBeenCalledWith(
-        'Failed to disable favicon settings after permission removal:',
+        'Failed to turn off settings after permission removal:',
         expect.any(Error),
       )
     })
@@ -544,7 +589,8 @@ describe('settings actions', () => {
     expect(Settings.values.refreshFaviconsAfterPeriodOfTime).toBe(false)
     expect(onPermissionRemoved).toHaveBeenCalledOnce()
     expect(browser.runtime.sendMessage).toHaveBeenCalledWith({
-      type: 'faviconPermissionsRemoved',
+      type: 'permissionsRemoved',
+      removed: { origins: ['http://*/*'] },
     })
     expect(browser.runtime.sendMessage).not.toHaveBeenCalledWith({
       type: 'settingsUpdated',
@@ -560,7 +606,8 @@ describe('settings actions', () => {
     setupSettingsUpdatedListener(onSettingsUpdated)
 
     fakeBrowser.runtime.onMessage.emit({
-      type: 'faviconPermissionsRemoved',
+      type: 'permissionsRemoved',
+      removed: { origins: ['https://*/*'] },
     })
 
     await vi.waitFor(() => {
@@ -592,7 +639,8 @@ describe('settings actions', () => {
       expect(browser.storage.local.get).toHaveBeenCalledOnce()
     })
     fakeBrowser.runtime.onMessage.emit({
-      type: 'faviconPermissionsRemoved',
+      type: 'permissionsRemoved',
+      removed: { origins: ['https://*/*'] },
     })
     resolveSettingsLoad({
       settings: {

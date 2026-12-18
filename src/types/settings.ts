@@ -95,6 +95,9 @@ export interface Settings extends KeyboardSettings {
   clipboardIncludeChildren: (typeof SETTINGS_TYPES.clipboardIncludeChildren)[number]
   pastedCopyState: (typeof SETTINGS_TYPES.pastedCopyState)[number]
   pasteTabsIntoWindowPosition: (typeof SETTINGS_TYPES.pasteTabsIntoWindowPosition)[number]
+  copyToSystemClipboard: boolean
+  systemClipboardFormat: (typeof SETTINGS_TYPES.systemClipboardFormat)[number]
+  systemClipboardKeepHierarchy: boolean
 
   // Favicons
   cachePrivateTabFavicons: boolean
@@ -126,6 +129,7 @@ export const SETTINGS_TYPES = {
   clipboardIncludeChildren: ['always', 'collapsed', 'never'],
   pastedCopyState: ['saved', 'match-original'],
   pasteTabsIntoWindowPosition: ['top', 'bottom'],
+  systemClipboardFormat: ['url', 'title-url', 'markdown', 'html'],
   sessionTreeWindowDetection: ['popup-only', 'popup-and-single-tab'],
   tabGroupDropBehavior: ['same-group-both-adjacent', 'any-adjacent-group'],
   tabGroupColorIndicator: ['right', 'left', 'hidden'],
@@ -178,6 +182,12 @@ export const OPTIONS = {
   pasteTabsIntoWindowPosition: [
     { label: i18n.t('top'), value: 'top' },
     { label: i18n.t('bottom'), value: 'bottom' },
+  ],
+  systemClipboardFormat: [
+    { label: i18n.t('url'), value: 'url' },
+    { label: i18n.t('titleAndUrl'), value: 'title-url' },
+    { label: i18n.t('markdown'), value: 'markdown' },
+    { label: i18n.t('html'), value: 'html' },
   ],
   sessionTreeWindowDetection: [
     { label: i18n.t('popupOnly'), value: 'popup-only' },

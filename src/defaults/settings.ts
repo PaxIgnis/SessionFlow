@@ -93,6 +93,9 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboardIncludeChildren: 'collapsed',
   pastedCopyState: 'saved',
   pasteTabsIntoWindowPosition: 'bottom',
+  copyToSystemClipboard: false,
+  systemClipboardFormat: 'url',
+  systemClipboardKeepHierarchy: true,
 
   // Favicons
   cachePrivateTabFavicons: false,

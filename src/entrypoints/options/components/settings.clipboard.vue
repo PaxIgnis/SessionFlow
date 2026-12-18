@@ -3,6 +3,23 @@ import { i18n } from '@/services/i18n'
 import ToggleButton from '@/components/ToggleButton.vue'
 import { Settings } from '@/services/settings'
 import { OPTIONS } from '@/types/settings'
+import { computed } from 'vue'
+
+const formatHasHierarchy = computed(() =>
+  ['markdown', 'html'].includes(Settings.values.systemClipboardFormat),
+)
+
+async function onCopyToSystemClipboardUpdate(value: string | number | boolean) {
+  if (value === true) {
+    // Firefox only allows permissions.request() from the click itself, so it
+    // comes before anything else is awaited.
+    const granted = await browser.permissions.request({
+      permissions: ['clipboardWrite'],
+    })
+    if (!granted) Settings.values.copyToSystemClipboard = false
+  }
+  await Settings.saveSettingsToStorage()
+}
 </script>
 
 <template>
@@ -37,7 +54,35 @@ import { OPTIONS } from '@/types/settings'
           :options="OPTIONS.pasteTabsIntoWindowPosition"
           @update="Settings.saveSettingsToStorage()"
         />
+        <ToggleButton
+          :label="i18n.t('alsoCopyToTheSystemClipboard')"
+          :description="i18n.t('letsYouPasteCutOrCopiedItemsIntoOtherApps')"
+          v-model="Settings.values.copyToSystemClipboard"
+          :options="OPTIONS.boolean"
+          @update="onCopyToSystemClipboardUpdate"
+        />
+        <ToggleButton
+          :label="i18n.t('systemClipboardFormat')"
+          :description="i18n.t('alsoUsedByCopyAllUrls')"
+          v-model="Settings.values.systemClipboardFormat"
+          :options="OPTIONS.systemClipboardFormat"
+          @update="Settings.saveSettingsToStorage()"
+        />
       </div>
+    </div>
+    <div
+      class="dependents"
+      :data-disabled="!formatHasHierarchy"
+      :inert="!formatHasHierarchy"
+    >
+      <ToggleButton
+        :label="i18n.t('indentToShowTheHierarchy')"
+        :description="i18n.t('markdownAndHtmlOnly')"
+        v-model="Settings.values.systemClipboardKeepHierarchy"
+        :disabled="!formatHasHierarchy"
+        :options="OPTIONS.boolean"
+        @update="Settings.saveSettingsToStorage()"
+      />
     </div>
   </section>
 </template>

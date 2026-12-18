@@ -4,7 +4,11 @@ import { contextMenuItemsTab } from '@/services/context-menu-items-tab'
 import { openModal } from '@/services/modal-state'
 import { showNotification } from '@/services/notification-state'
 import { Selection } from '@/services/selection'
-import { collectContextMenuActionItems } from '@/services/selection-actions'
+import {
+  collectContextMenuActionItems,
+  getLogicalTreeOrder,
+} from '@/services/selection-actions'
+import { writeTreeItemsToSystemClipboard } from '@/services/system-clipboard'
 import { ContextMenuItem } from '@/types/context-menu'
 import { State, type Tab, TreeItemType } from '@/types/session-tree'
 
@@ -74,14 +78,12 @@ export const contextMenuItemsWindow: Record<string, () => ContextMenuItem> = {
   }),
 
   copyWindowUrls: () => {
-    const urls = selectedWindowTabs()
-      .map((tab) => tab.url)
-      .filter(Boolean)
+    const tabs = selectedWindowTabs().filter((tab) => tab.url)
     return {
       id: 'copyWindowUrls',
       label: i18n.t('copyAllUrls'),
-      enabled: urls.length > 0,
-      action: () => void copyUrls(urls),
+      enabled: tabs.length > 0,
+      action: () => void copyUrls(tabs),
     }
   },
 
@@ -118,14 +120,19 @@ function selectedWindowTabs(): Tab[] {
   ).filter((item): item is Tab => item.type === TreeItemType.TAB)
 }
 
-async function copyUrls(urls: string[]): Promise<void> {
+/** Copies the windows' tabs, in the system clipboard format from the settings. */
+async function copyUrls(tabs: Tab[]): Promise<void> {
   try {
     // Request from the menu click gesture, before anything else is awaited.
     const granted = await browser.permissions.request({
       permissions: ['clipboardWrite'],
     })
     if (!granted) throw new Error('clipboardWrite permission was not granted')
-    await navigator.clipboard.writeText(urls.join('\n'))
+    // The windows come along so Markdown and HTML can show them.
+    const uids = new Set(tabs.flatMap((tab) => [tab.uid, tab.windowUid]))
+    await writeTreeItemsToSystemClipboard(
+      getLogicalTreeOrder().filter((item) => uids.has(item.uid)),
+    )
     showNotification(i18n.t('urlsCopied'))
   } catch (error) {
     console.error('Failed to copy window URLs:', error)

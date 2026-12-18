@@ -535,3 +535,58 @@ describe('dimmed cut rows', () => {
     expect([...cutRowUids.value]).toEqual(['tab-b1'])
   })
 })
+
+describe('mirroring to the system clipboard', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('writes cut or copied tabs in the chosen format when turned on', async () => {
+    const { tab } = setUpTree()
+    const writeText = vi.fn(async (_text: string) => undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    Settings.values.copyToSystemClipboard = true
+    Settings.values.clipboardIncludeChildren = 'always'
+
+    copyTreeItems([tab('tab-a2')])
+    expect(writeText).toHaveBeenCalledWith(
+      'https://example.test/tab-a2\nhttps://example.test/tab-a3',
+    )
+
+    Settings.values.systemClipboardFormat = 'markdown'
+    cutTreeItems([tab('tab-a2')])
+    expect(writeText).toHaveBeenLastCalledWith(
+      '- [tab-a2](https://example.test/tab-a2)\n' +
+        '  - [tab-a3](https://example.test/tab-a3)',
+    )
+  })
+
+  it('leaves the system clipboard alone when turned off', () => {
+    const { tab } = setUpTree()
+    const writeText = vi.fn()
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+
+    copyTreeItems([tab('tab-a1')])
+    expect(writeText).not.toHaveBeenCalled()
+  })
+
+  it('keeps the tree clipboard and says so when the write fails', async () => {
+    const { tab } = setUpTree()
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('navigator', {
+      clipboard: {
+        writeText: vi.fn(async () => Promise.reject(new Error('no'))),
+      },
+    })
+    Settings.values.copyToSystemClipboard = true
+
+    expect(copyTreeItems([tab('tab-a1')])).toBeUndefined()
+    expect(TreeClipboard.mode).toBe('copy')
+    await vi.waitFor(() => {
+      expect(showNotification).toHaveBeenCalledWith(
+        'Couldn’t copy to the system clipboard.',
+      )
+    })
+    consoleError.mockRestore()
+  })
+})

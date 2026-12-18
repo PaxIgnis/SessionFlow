@@ -619,6 +619,31 @@ describe('window context menu items', () => {
       })
     })
 
+    it('uses the system clipboard format, with the window as a heading', async () => {
+      const browser = installFakeBrowser()
+      browser.permissions.request.mockResolvedValue(true)
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      vi.stubGlobal('navigator', { clipboard: { writeText } })
+      selectWindowWithTabs()
+      Settings.values.systemClipboardFormat = 'markdown'
+      const { contextMenuItemsWindow } =
+        await import('@/services/context-menu-items-window')
+
+      try {
+        contextMenuItemsWindow.copyWindowUrls().action?.()
+
+        await vi.waitFor(() => {
+          expect(writeText).toHaveBeenCalledWith(
+            '- **Window**\n' +
+              '  - [tab-a](https://a.test/)\n' +
+              '  - [tab-b](https://b.test/)',
+          )
+        })
+      } finally {
+        Settings.values.systemClipboardFormat = 'url'
+      }
+    })
+
     it('reports failure and writes nothing when permission is denied', async () => {
       const browser = installFakeBrowser()
       browser.permissions.request.mockResolvedValue(false)
