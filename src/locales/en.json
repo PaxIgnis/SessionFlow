@@ -572,7 +572,7 @@
   "onboardingStates": "1. Tab states",
   "onboardingTabGroups": "13. Tab groups",
   "onboardingTabGroupsCaption": "Research and Reading list share the Projects group. Project overview belongs to Reading. Hover their rows to see the group names.",
-  "onboardingTabGroupsDescription": "Firefox tab groups appear as colored marks on grouped tabs. Hover a row to see its group name. Group membership is separate from the tree’s indentation: tabs can share a Firefox group without being parent and child. Change marker position or visibility in Settings → Tab Groups.",
+  "onboardingTabGroupsDescription": "Firefox tab groups appear as colored marks on grouped tabs. Hover a row to see its group name. Group membership is separate from the tree’s indentation: tabs can share a Firefox group without being parent and child. Select tabs and right-click → Set Tab Group to move them into a group in the same window, choose No Tab Group to remove them from their group, or choose New Tab Group to create one with a name and color. Pinned tabs cannot be grouped. Change marker position or visibility in Settings → Tab Groups.",
   "onboardingTabGroupsHidden": "Your settings currently hide tab-group color indicators.",
   "onboardingTabGroupsSettings": "Open Tab Groups settings",
   "onboardingTargetTab": "Tab",

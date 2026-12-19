@@ -592,7 +592,7 @@
   "onboardingStates": "1. États des onglets",
   "onboardingTabGroups": "13. Groupes d’onglets",
   "onboardingTabGroupsCaption": "Recherche et Liste de lecture partagent le groupe Projets. Aperçu du projet appartient à Lecture. Survolez les lignes pour voir les noms.",
-  "onboardingTabGroupsDescription": "Les groupes Firefox apparaissent comme des marques colorées sur leurs onglets. Survolez une ligne pour voir le nom du groupe. Le groupe est indépendant de l’indentation dans l’arbre. Position et visibilité sont modifiables dans Paramètres → Groupes d’onglets.",
+  "onboardingTabGroupsDescription": "Les groupes Firefox apparaissent comme des marques colorées sur leurs onglets. Survolez une ligne pour voir le nom du groupe. Le groupe est indépendant de l’indentation dans l’arbre. Sélectionnez des onglets et faites un clic droit → Définir le groupe d’onglets pour les placer dans un groupe de la même fenêtre, Aucun groupe d’onglets pour les retirer de leur groupe, ou Nouveau groupe d’onglets pour en créer un avec un nom et une couleur. Les onglets épinglés ne peuvent pas être groupés. Position et visibilité sont modifiables dans Paramètres → Groupes d’onglets.",
   "onboardingTabGroupsHidden": "Vos paramètres masquent actuellement les marques colorées des groupes d’onglets.",
   "onboardingTabGroupsSettings": "Ouvrir les paramètres des groupes d’onglets",
   "onboardingTargetTab": "Onglet",
