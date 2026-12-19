@@ -25,6 +25,14 @@ export async function importExternalUrls(
       throw new Error(i18n.t('externalDropNoWindowId'))
     }
     await Tree.addWindow(createdWindow.id)
+    for (const [index, item] of items.entries()) {
+      const tabId = createdWindow.tabs?.[index]?.id
+      if (!item.customLabel || tabId === undefined) continue
+      Tree.updateTab(
+        { windowId: createdWindow.id, tabId },
+        { customLabel: item.customLabel },
+      )
+    }
     return
   }
 
@@ -79,7 +87,11 @@ export async function importExternalUrls(
       true,
       targetGroup,
     )
-    if (tabUid) importedTabUids.push(tabUid)
+    if (!tabUid) continue
+    if (item.customLabel) {
+      Tree.updateTab({ tabUid }, { customLabel: item.customLabel })
+    }
+    importedTabUids.push(tabUid)
   }
 
   if (targetWindow.state === State.SAVED) return

@@ -268,6 +268,23 @@ describe('external drop parsing', () => {
     expect(parseExternalDrop(dataTransfer).items).toEqual([])
   })
 
+  it('trims custom labels and drops empty ones in the background', () => {
+    expect(
+      normalizeExternalDropItems([
+        { url: 'https://a.test/', title: 'A', customLabel: ' Mine ' },
+        { url: 'https://b.test/', title: 'B', customLabel: '   ' },
+        { url: 'https://c.test/', customLabel: 7 } as unknown as {
+          url: string
+          customLabel?: string
+        },
+      ]),
+    ).toEqual([
+      { url: 'https://a.test/', title: 'A', customLabel: 'Mine' },
+      { url: 'https://b.test/', title: 'B' },
+      { url: 'https://c.test/' },
+    ])
+  })
+
   it('revalidates and normalizes background items without removing duplicates', () => {
     expect(
       normalizeExternalDropItems([
@@ -330,8 +347,42 @@ describe('links in system clipboard text', () => {
         'Mine ~ Page A\nhttps://a.test/\n\nPage B\nhttps://b.test/',
       ),
     ).toEqual([
-      { url: 'https://a.test/', title: 'Mine ~ Page A' },
+      { url: 'https://a.test/', title: 'Page A', customLabel: 'Mine' },
       { url: 'https://b.test/', title: 'Page B' },
+    ])
+  })
+
+  it('gives back the custom label a copy writes before the title', () => {
+    expect(
+      parseClipboardLinks(
+        [
+          'this is a tab ~ cool',
+          'about:about',
+          '- [Mine ~ Page \\[x\\] ~ more](https://a.test/)',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      { url: 'about:about', title: 'cool', customLabel: 'this is a tab' },
+      { url: 'https://a.test/', title: 'Page [x] ~ more', customLabel: 'Mine' },
+    ])
+  })
+
+  it('keeps a title whole when one side of the label separator is empty', () => {
+    expect(
+      parseClipboardLinks(
+        [
+          '~ Page',
+          'https://a.test/',
+          'Page ~',
+          'https://b.test/',
+          'a~b',
+          'https://c.test/',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      { url: 'https://a.test/', title: '~ Page' },
+      { url: 'https://b.test/', title: 'Page ~' },
+      { url: 'https://c.test/', title: 'a~b' },
     ])
   })
 

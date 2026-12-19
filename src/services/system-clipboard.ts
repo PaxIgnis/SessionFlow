@@ -1,4 +1,5 @@
 import { getTreeItem } from '@/services/drop-target'
+import { CUSTOM_LABEL_SEPARATOR } from '@/services/external-drop'
 import { i18n } from '@/services/i18n'
 import { showNotification } from '@/services/notification-state'
 import { Settings } from '@/services/settings'
@@ -190,7 +191,9 @@ function rowLabel(item: TreeItem): string {
   if (item.type === TreeItemType.TAB) {
     // As the row shows it: the user's label, then the page title.
     const title = item.title || item.url
-    return item.customLabel ? `${item.customLabel} ~ ${title}` : title
+    return item.customLabel
+      ? `${item.customLabel}${CUSTOM_LABEL_SEPARATOR}${title}`
+      : title
   }
   if (item.type === TreeItemType.NOTE) return item.text
   return ''
