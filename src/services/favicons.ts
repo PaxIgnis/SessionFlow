@@ -52,6 +52,12 @@ export const PRIVILEGED_PAGE_ICONS: ReadonlyArray<
   ['about:support', '/icons/firefox/firefox.svg'],
   ['about:newtab', '/icons/firefox/firefox.svg'],
   ['about:home', '/icons/firefox/firefox.svg'],
+  ['about:about', '/icons/firefox/firefox.svg'],
+  ['about:studies', '/icons/firefox/firefox.svg'],
+  ['about:keyboard', '/icons/firefox/keyboard.svg'],
+  ['about:profiling', '/icons/firefox/profiler.svg'],
+  // Firefox's icon here is full colour, so it is not drawn as a mask.
+  ['about:privatebrowsing', PRIVATE_BROWSING_ICON],
 ]
 
 /** Resolves the Firefox-supplied icon for a privileged page, if there is one. */
