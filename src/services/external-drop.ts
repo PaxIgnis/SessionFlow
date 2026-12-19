@@ -1,3 +1,4 @@
+import { normalizeEditTextValue } from '@/services/utils'
 import { ExternalDropItem, ExternalDropPayload } from '@/types/external-drop'
 
 export const SESSION_FLOW_DROP_TYPE = 'application/x-sessionflow-draganddrop'
@@ -72,10 +73,25 @@ export function normalizeExternalDropItems(
     const url = normalizeUrl(item.url, true)
     if (!url) return []
     const title = typeof item.title === 'string' ? item.title.trim() : undefined
-    return [{ url, ...(title ? { title } : {}) }]
+    const customLabel =
+      typeof item.customLabel === 'string'
+        ? normalizeEditTextValue('custom-label', item.customLabel)
+        : undefined
+    return [
+      {
+        url,
+        ...(title ? { title } : {}),
+        ...(customLabel ? { customLabel } : {}),
+      },
+    ]
   })
 }
 
+/**
+ * Separates a tab's custom label from its title in clipboard text, as the tree
+ * shows them. A copy writes it and a paste splits on it.
+ */
+export const CUSTOM_LABEL_SEPARATOR = ' ~ '
 const MARKDOWN_LINK = /\[((?:\\.|[^\\\]])*)\]\(([^()\s]+)\)/gu
 const LIST_MARKER = /^(?:[-*+]|\d+\.)\s+/u
 
@@ -94,8 +110,7 @@ export function parseClipboardLinks(text: string): ExternalDropItem[] {
     const markdownLinks = [...line.matchAll(MARKDOWN_LINK)].flatMap(
       ([, label, href]) => {
         const url = normalizeUrl(href, true)
-        const title = label.replace(/\\(.)/gu, '$1').trim()
-        return url ? [{ url, ...(title ? { title } : {}) }] : []
+        return url ? [clipboardLink(url, label.replace(/\\(.)/gu, '$1'))] : []
       },
     )
     if (markdownLinks.length > 0) {
@@ -106,13 +121,35 @@ export function parseClipboardLinks(text: string): ExternalDropItem[] {
     const bare = line.replace(LIST_MARKER, '')
     const url = normalizeUrl(bare, true)
     if (url) {
-      items.push({ url, ...(pendingTitle ? { title: pendingTitle } : {}) })
+      items.push(clipboardLink(url, pendingTitle))
       pendingTitle = undefined
     } else {
       pendingTitle = bare
     }
   }
   return items
+}
+
+/**
+ * A link from clipboard text. A title in the form `label ~ title`, as a cut or
+ * copy writes a tab with a custom label, gives the label back.
+ *
+ * @param {string} url - The link's URL.
+ * @param {string | undefined} text - The text naming the link, if any.
+ * @returns {ExternalDropItem} The link.
+ */
+function clipboardLink(
+  url: string,
+  text: string | undefined,
+): ExternalDropItem {
+  const trimmed = text?.trim()
+  if (!trimmed) return { url }
+  const separator = trimmed.indexOf(CUSTOM_LABEL_SEPARATOR)
+  if (separator < 0) return { url, title: trimmed }
+  const customLabel = trimmed.slice(0, separator).trim()
+  const title = trimmed.slice(separator + CUSTOM_LABEL_SEPARATOR.length).trim()
+  if (!customLabel || !title) return { url, title: trimmed }
+  return { url, title, customLabel }
 }
 
 function readPreferredUrlPayload(

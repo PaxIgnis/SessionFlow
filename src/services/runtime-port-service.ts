@@ -463,7 +463,9 @@ function isSessionTreeCommand(
           (item) =>
             isRecord(item) &&
             typeof item.url === 'string' &&
-            (item.title === undefined || typeof item.title === 'string'),
+            (item.title === undefined || typeof item.title === 'string') &&
+            (item.customLabel === undefined ||
+              typeof item.customLabel === 'string'),
         ) &&
         hasInteger(value, 'targetIndex') &&
         optional(value, 'parentUid', (item) => typeof item === 'string') &&

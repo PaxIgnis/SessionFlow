@@ -74,6 +74,27 @@ describe('external URL imports', () => {
     expect(fakeBrowser.tabs.create).not.toHaveBeenCalled()
   })
 
+  it('keeps the custom label of an imported URL', async () => {
+    const window = createWindow('window-1' as UID, [])
+
+    await Tree.importExternalUrls({
+      action: 'importExternalUrls',
+      items: [
+        { url: 'about:about', title: 'cool', customLabel: 'this is a tab' },
+        { url: 'https://two.example', title: 'Two' },
+      ],
+      targetIndex: 0,
+      targetWindowUid: window.uid,
+    })
+
+    const imported = Tree.getTabs(window.children)
+    expect(imported).toMatchObject([
+      { title: 'cool', url: 'about:about', customLabel: 'this is a tab' },
+      { title: 'Two', url: 'https://two.example/' },
+    ])
+    expect(imported[1].customLabel).toBeUndefined()
+  })
+
   it('applies normal adjacent-tab group rules to every imported URL', async () => {
     const group = {
       uid: 'group-1' as UID,
@@ -234,11 +255,12 @@ describe('external URL imports', () => {
         ],
       })
     const addWindow = vi.spyOn(Tree, 'addWindow').mockResolvedValue(undefined)
+    const updateTab = vi.spyOn(Tree, 'updateTab').mockReturnValue(undefined)
 
     await Tree.importExternalUrls({
       action: 'importExternalUrls',
       items: [
-        { url: 'https://example.test', title: 'Example' },
+        { url: 'https://example.test', title: 'Example', customLabel: 'Mine' },
         { url: 'about:config', title: 'Configuration' },
         { url: 'javascript:alert(1)' },
       ],
@@ -254,6 +276,10 @@ describe('external URL imports', () => {
       ),
     ])
     expect(addWindow).toHaveBeenCalledWith(25)
+    expect(updateTab).toHaveBeenCalledExactlyOnceWith(
+      { windowId: 25, tabId: 26 },
+      { customLabel: 'Mine' },
+    )
   })
 
   it('rejects a parent from another window without mutating either tree', async () => {
