@@ -572,7 +572,7 @@
   "onboardingStates": "1. Tab-Zustände",
   "onboardingTabGroups": "13. Tab-Gruppen",
   "onboardingTabGroupsCaption": "Recherche und Leseliste gehören zur Gruppe Projekte. Projektübersicht gehört zu Lesen. Fahre über ihre Zeilen, um die Gruppennamen zu sehen.",
-  "onboardingTabGroupsDescription": "Firefox-Tab-Gruppen erscheinen als farbige Markierungen an ihren Tabs. Fahre über eine Zeile, um den Gruppennamen zu sehen. Die Gruppe ist unabhängig von der Einrückung im Baum. Position und Sichtbarkeit der Markierung kannst du unter Einstellungen → Tab-Gruppen ändern.",
+  "onboardingTabGroupsDescription": "Firefox-Tab-Gruppen erscheinen als farbige Markierungen an ihren Tabs. Fahre über eine Zeile, um den Gruppennamen zu sehen. Die Gruppe ist unabhängig von der Einrückung im Baum. Wähle Tabs aus und öffne mit einem Rechtsklick → Tab-Gruppe festlegen eine Gruppe im selben Fenster. Mit Keine Tab-Gruppe entfernst du sie aus ihrer Gruppe, mit Neue Tab-Gruppe erstellst du eine Gruppe mit Namen und Farbe. Angeheftete Tabs können nicht gruppiert werden. Position und Sichtbarkeit der Markierung kannst du unter Einstellungen → Tab-Gruppen ändern.",
   "onboardingTabGroupsHidden": "Deine Einstellungen blenden die Farbmarkierungen für Tab-Gruppen derzeit aus.",
   "onboardingTabGroupsSettings": "Einstellungen für Tab-Gruppen öffnen",
   "onboardingTargetTab": "Tab",
