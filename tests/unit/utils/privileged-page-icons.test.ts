@@ -18,6 +18,25 @@ describe('privileged page icons', () => {
       '/icons/firefox/performance.svg',
     )
     expect(privilegedPageIcon('about:addons')).toBe('/icons/firefox/addons.svg')
+    expect(privilegedPageIcon('about:keyboard')).toBe(
+      '/icons/firefox/keyboard.svg',
+    )
+    expect(privilegedPageIcon('about:profiling')).toBe(
+      '/icons/firefox/profiler.svg',
+    )
+    expect(privilegedPageIcon('about:privatebrowsing')).toBe(
+      '/icons/private-browsing.svg',
+    )
+  })
+
+  it('uses the Firefox logo for pages that show the branding icon', () => {
+    expect(privilegedPageIcon('about:about')).toBe('/icons/firefox/firefox.svg')
+    expect(privilegedPageIcon('about:studies')).toBe(
+      '/icons/firefox/firefox.svg',
+    )
+    expect(privilegedPageIcon('about:profiles')).toBe(
+      '/icons/firefox/firefox.svg',
+    )
   })
 
   it('matches pages that carry a fragment or sub-path', () => {
@@ -55,13 +74,16 @@ describe('privileged page icons', () => {
 
   it('uses only bundled, MPL-attributed assets', () => {
     for (const [, icon] of PRIVILEGED_PAGE_ICONS) {
-      expect(icon).toMatch(/^\/icons\/firefox\/[a-z-]+\.svg$/)
+      expect(icon).toMatch(/^\/icons\/(?:firefox\/)?[a-z-]+\.svg$/)
       const asset = fs.readFileSync(
         path.join(process.cwd(), 'public', icon),
         'utf8',
       )
       expect(asset).toMatch(/Mozilla Public[\s-]+License, v\. 2\.0/)
-      expect(asset).toContain('fill="context-fill"')
+      // Icons under /icons/firefox/ are drawn as a mask in the theme colour.
+      if (icon.startsWith('/icons/firefox/')) {
+        expect(asset).toContain('fill="context-fill"')
+      }
     }
   })
 })
