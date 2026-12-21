@@ -130,7 +130,7 @@ Private-window access is optional and must be allowed in Firefox. Keeping privat
 
 ## Development
 
-Session Flow is built with **WXT, Vue 3, and TypeScript**. Install Node.js and pnpm, then run:
+Session Flow is built with **WXT, Vue 3, and TypeScript**. Install Node.js 22 or later and pnpm, then run:
 
 ```sh
 git clone https://github.com/PaxIgnis/SessionFlow.git
