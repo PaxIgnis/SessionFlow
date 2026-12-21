@@ -1,6 +1,10 @@
 import { $, browser, expect } from '@wdio/globals'
 import { Key } from 'webdriverio'
 import {
+  dismissFirefoxContextMenu,
+  readFirefoxContextMenu,
+} from './support/firefox-chrome-context.mjs'
+import {
   cleanupSeededTabs,
   navigateSeededHandle,
   openFixtureTab,
@@ -12,10 +16,6 @@ import {
   closeSessionTreePopup,
   openSessionTreePopup,
 } from './support/session-tree-popup.mjs'
-import {
-  dismissFirefoxContextMenu,
-  readFirefoxContextMenu,
-} from './support/firefox-chrome-context.mjs'
 
 describe('Firefox context-menu and presentation workflows', () => {
   const NOTE_TEXT = 'Native menu note'
@@ -126,6 +126,56 @@ describe('Firefox context-menu and presentation workflows', () => {
           { cause: error },
         )
       }
+    }
+  })
+
+  // Note that this test will need to be updated if the extension adds or removes tab actions.
+  it('shows only the tab actions the user keeps, in the order they chose', async () => {
+    // Every other action is listed hidden, so none is re-added as missing.
+    const tabActions = [
+      'createNote',
+      'createSeparator',
+      'openTab',
+      'reloadTab',
+      'unloadTab',
+      'saveTab',
+      'deleteTreeItem',
+      'editLabel',
+      'pinTab',
+      'unpinTab',
+      'setContainer',
+      'setTabGroup',
+      'duplicateTreeItem',
+      'cutTreeItem',
+      'copyTreeItem',
+      'pasteTreeItem',
+      'treeItemIndentIncrease',
+      'treeItemIndentDecrease',
+    ]
+    // The divider renders as a native separator, which has no label.
+    const shown = ['saveTab', 'divider-1', 'openTab', 'duplicateTreeItem']
+    await storeTabMenuLayout([
+      ...shown.map((id) => ({ id, visible: true })),
+      ...tabActions
+        .filter((id) => !shown.includes(id))
+        .map((id) => ({ id, visible: false })),
+    ])
+    // A page does not receive its own settingsUpdated broadcast.
+    await browser.refresh()
+    await sessionTree.expectLoaded()
+    await sessionTree.waitForItemTextVisible(SESSION_FIXTURE_TITLES.initial)
+
+    try {
+      await sessionTree.openTabContextMenu(SESSION_FIXTURE_TITLES.initial)
+      const menu = await readFirefoxContextMenu()
+      expect(menu.items.map((item) => item.label)).toEqual([
+        'Save',
+        'Open',
+        'Duplicate',
+      ])
+      await dismissFirefoxContextMenu()
+    } finally {
+      await storeTabMenuLayout(undefined)
     }
   })
 
@@ -454,6 +504,26 @@ describe('Firefox context-menu and presentation workflows', () => {
       },
     )
   })
+
+  /** Stores the tab menu layout, or the default for `undefined`. */
+  async function storeTabMenuLayout(layout) {
+    const result = await browser.executeAsync((layout, done) => {
+      window.browser.storage.local
+        .get('settings')
+        .then(({ settings }) => {
+          const next = { ...(settings || {}) }
+          if (layout) next.contextMenuTabItems = layout
+          else delete next.contextMenuTabItems
+          return window.browser.storage.local.set({ settings: next })
+        })
+        .then(() =>
+          window.browser.runtime.sendMessage({ type: 'settingsUpdated' }),
+        )
+        .then(() => done({ ok: true }))
+        .catch((error) => done({ ok: false, error: String(error) }))
+    }, layout)
+    expect(result).toEqual({ ok: true })
+  }
 
   async function removePresentationItems() {
     const tree = await sessionTree.backgroundTreeSnapshot()

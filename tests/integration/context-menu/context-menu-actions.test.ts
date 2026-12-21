@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  CONTEXT_MENU_ACTION_LABELS,
+  CONTEXT_MENU_DEFAULTS,
+} from '@/defaults/context-menu'
 import { ContextMenu } from '@/services/context-menu'
+import { i18n } from '@/services/i18n'
 import { SessionTree } from '@/services/foreground-tree'
 import {
   clear,
@@ -11,6 +16,7 @@ import {
   setupContextMenuLifecycle,
 } from '@/services/context-menu-actions'
 import { Selection } from '@/services/selection'
+import { Settings } from '@/services/settings'
 import {
   ContextMenuConfig,
   ContextMenuItem,
@@ -200,7 +206,7 @@ describe('context menu actions', () => {
   })
 
   it('creates a normal window from the configured panel menu action', () => {
-    const items = createContextMenuItems(ContextMenu.panelConfig)
+    const items = createContextMenuItems(ContextMenu.contextMenuConfig('panel'))
     const newWindow = items.find((item) => item.id === 'newWindow')
 
     expect(newWindow).toMatchObject({
@@ -347,7 +353,9 @@ describe('context menu actions', () => {
       { item: indexedOriginal, type: SelectionType.TAB },
     ]
 
-    createContextMenu(createContextMenuItems(ContextMenu.tabConfig))
+    createContextMenu(
+      createContextMenuItems(ContextMenu.contextMenuConfig('tab')),
+    )
     const deleteMenu = vi
       .mocked(browser.menus.create)
       .mock.calls.map(([properties]) => properties)
@@ -401,29 +409,29 @@ describe('context menu actions', () => {
   it.each([
     {
       label: 'window',
-      configName: 'windowConfig',
+      menu: 'window',
       selectionType: SelectionType.WINDOW,
       makeSelection: () => makeForegroundWindow('window-parent' as UID),
     },
     {
       label: 'tab',
-      configName: 'tabConfig',
+      menu: 'tab',
       selectionType: SelectionType.TAB,
       makeSelection: () => makeForegroundTab('tab-parent' as UID),
     },
     {
       label: 'note',
-      configName: 'noteConfig',
+      menu: 'note',
       selectionType: SelectionType.NOTE,
       makeSelection: () => makeForegroundNote('note-parent' as UID),
     },
   ] as const)(
     'creates a note under the selected $label through the merged context menu registry',
-    ({ configName, selectionType, makeSelection }) => {
+    ({ menu, selectionType, makeSelection }) => {
       const selected = makeSelection()
       Selection.selectedItems.value = [{ item: selected, type: selectionType }]
 
-      const items = createContextMenuItems(ContextMenu[configName])
+      const items = createContextMenuItems(ContextMenu.contextMenuConfig(menu))
       const createNoteItem = items.find((item) => item.id === 'createNote')
 
       expect(createNoteItem).toMatchObject({
@@ -450,7 +458,9 @@ describe('context menu actions', () => {
       { item: separator, type: SelectionType.SEPARATOR },
     ]
 
-    const items = createContextMenuItems(ContextMenu.separatorConfig)
+    const items = createContextMenuItems(
+      ContextMenu.contextMenuConfig('separator'),
+    )
     const createNoteItem = items.find((item) => item.id === 'createNote')
     const createBelowItem = items.find(
       (item) => item.id === 'createSeparatorBelow',
@@ -502,7 +512,7 @@ describe('context menu actions', () => {
   it.each([
     {
       label: 'window',
-      configName: 'windowConfig',
+      menu: 'window',
       selectionType: SelectionType.WINDOW,
       setup: () => {
         const parent = makeForegroundNote('note-parent' as UID, {
@@ -526,7 +536,7 @@ describe('context menu actions', () => {
     },
     {
       label: 'tab',
-      configName: 'tabConfig',
+      menu: 'tab',
       selectionType: SelectionType.TAB,
       setup: () => {
         const parent = makeForegroundTab('tab-parent' as UID, {
@@ -549,7 +559,7 @@ describe('context menu actions', () => {
     },
     {
       label: 'note',
-      configName: 'noteConfig',
+      menu: 'note',
       selectionType: SelectionType.NOTE,
       setup: () => {
         const parent = makeForegroundTab('tab-parent' as UID, {
@@ -572,7 +582,7 @@ describe('context menu actions', () => {
     },
     {
       label: 'separator',
-      configName: 'separatorConfig',
+      menu: 'separator',
       selectionType: SelectionType.SEPARATOR,
       setup: () => {
         const parent = makeForegroundTab('tab-parent' as UID, {
@@ -598,11 +608,11 @@ describe('context menu actions', () => {
     },
   ] as const)(
     'creates enabled generic indent menu actions for a selected $label through the merged context menu registry',
-    ({ configName, selectionType, setup, hasDuplicateTreeItem }) => {
+    ({ menu, selectionType, setup, hasDuplicateTreeItem }) => {
       const selected = setup()
       Selection.selectedItems.value = [{ item: selected, type: selectionType }]
 
-      const items = createContextMenuItems(ContextMenu[configName])
+      const items = createContextMenuItems(ContextMenu.contextMenuConfig(menu))
       const duplicateItem = items.find(
         (item) => item.id === 'duplicateTreeItem',
       )
@@ -647,7 +657,7 @@ describe('context menu actions', () => {
   it.each([
     {
       label: 'first root tab',
-      configName: 'tabConfig',
+      menu: 'tab',
       selectionType: SelectionType.TAB,
       setup: () => {
         const selected = makeForegroundTab('tab-first' as UID)
@@ -661,7 +671,7 @@ describe('context menu actions', () => {
     },
     {
       label: 'tab after separator',
-      configName: 'tabConfig',
+      menu: 'tab',
       selectionType: SelectionType.TAB,
       setup: () => {
         const separator = makeForegroundSeparator('separator-1' as UID)
@@ -676,7 +686,7 @@ describe('context menu actions', () => {
     },
     {
       label: 'top-level window',
-      configName: 'windowConfig',
+      menu: 'window',
       selectionType: SelectionType.WINDOW,
       setup: () => {
         const selected = makeForegroundWindow('window-root' as UID)
@@ -688,7 +698,7 @@ describe('context menu actions', () => {
     },
     {
       label: 'window after window',
-      configName: 'windowConfig',
+      menu: 'window',
       selectionType: SelectionType.WINDOW,
       setup: () => {
         const previous = makeForegroundWindow('window-previous' as UID)
@@ -701,7 +711,7 @@ describe('context menu actions', () => {
     },
     {
       label: 'window-root note',
-      configName: 'noteConfig',
+      menu: 'note',
       selectionType: SelectionType.NOTE,
       setup: () => {
         const selected = makeForegroundNote('note-window-root' as UID)
@@ -715,7 +725,7 @@ describe('context menu actions', () => {
     },
     {
       label: 'window-root separator',
-      configName: 'separatorConfig',
+      menu: 'separator',
       selectionType: SelectionType.SEPARATOR,
       setup: () => {
         const selected = makeForegroundSeparator('separator-window-root' as UID)
@@ -729,11 +739,11 @@ describe('context menu actions', () => {
     },
   ] as const)(
     'disables indent menu actions that cannot move a selected $label',
-    ({ configName, selectionType, setup, canIncrease, canDecrease }) => {
+    ({ menu, selectionType, setup, canIncrease, canDecrease }) => {
       const selected = setup()
       Selection.selectedItems.value = [{ item: selected, type: selectionType }]
 
-      const items = createContextMenuItems(ContextMenu[configName])
+      const items = createContextMenuItems(ContextMenu.contextMenuConfig(menu))
       const increaseItem = items.find(
         (item) => item.id === 'treeItemIndentIncrease',
       )
@@ -771,7 +781,7 @@ describe('context menu actions', () => {
       { item: rootWindow, type: SelectionType.WINDOW },
     ]
 
-    const items = createContextMenuItems(ContextMenu.tabConfig)
+    const items = createContextMenuItems(ContextMenu.contextMenuConfig('tab'))
 
     expect(
       items.find((item) => item.id === 'treeItemIndentIncrease'),
@@ -805,7 +815,7 @@ describe('context menu actions', () => {
       { item: movable, type: SelectionType.TAB },
     ]
 
-    const items = createContextMenuItems(ContextMenu.tabConfig)
+    const items = createContextMenuItems(ContextMenu.contextMenuConfig('tab'))
 
     expect(
       items.find((item) => item.id === 'treeItemIndentIncrease'),
@@ -860,9 +870,9 @@ describe('context menu actions', () => {
   })
 
   it('clears old browser items but creates nothing when a context type has no mapped items', () => {
-    const originalConfig = ContextMenu.panelConfig
-    ContextMenu.panelConfig = [
-      { type: ContextMenuItemType.Action, id: 'missingPanelAction' },
+    const original = Settings.values.contextMenuPanelItems
+    Settings.values.contextMenuPanelItems = [
+      { id: 'missingPanelAction', visible: true },
     ]
 
     try {
@@ -871,7 +881,169 @@ describe('context menu actions', () => {
       expect(browser.menus.removeAll).toHaveBeenCalledTimes(1)
       expect(browser.menus.create).not.toHaveBeenCalled()
     } finally {
-      ContextMenu.panelConfig = originalConfig
+      Settings.values.contextMenuPanelItems = original
+    }
+  })
+
+  it('builds each menu from the actions the user shows, in their order', () => {
+    const original = Settings.values.contextMenuTabItems
+    Settings.values.contextMenuTabItems = [
+      { id: 'saveTab', visible: true },
+      { id: 'deleteTreeItem', visible: false },
+      { id: 'openTab', visible: true },
+    ]
+    const tab = makeForegroundTab('tab-layout' as UID)
+    resetForegroundTree([makeForegroundWindow('window-layout' as UID, [tab])])
+    Selection.selectedItems.value = [{ item: tab, type: SelectionType.TAB }]
+
+    try {
+      open(ContextMenuType.Tab)
+
+      expect(
+        vi.mocked(browser.menus.create).mock.calls.map(([item]) => item.title),
+      ).toEqual(['Save', 'Open'])
+    } finally {
+      Settings.values.contextMenuTabItems = original
+    }
+  })
+
+  it('names every customizable action in settings as its menu item does', () => {
+    for (const config of Object.values(CONTEXT_MENU_DEFAULTS)) {
+      for (const { id } of config) {
+        const key = CONTEXT_MENU_ACTION_LABELS[id]
+        expect(key, id).toBeDefined()
+        expect(ContextMenu.contextMenuItems[id]().label, id).toBe(i18n.t(key))
+      }
+    }
+  })
+
+  function openSavedTabMenu(layout: { id: string; visible: boolean }[]) {
+    Settings.values.contextMenuTabItems = layout
+    const tab = makeForegroundTab('tab-dividers' as UID)
+    resetForegroundTree([makeForegroundWindow('window-dividers' as UID, [tab])])
+    Selection.selectedItems.value = [{ item: tab, type: SelectionType.TAB }]
+    open(ContextMenuType.Tab)
+    return vi
+      .mocked(browser.menus.create)
+      .mock.calls.map(([item]) =>
+        item.type === 'separator'
+          ? '---'
+          : `${item.title}${item.enabled === false ? ' (disabled)' : ''}`,
+      )
+  }
+
+  it('shows the dividers the user added, without any at the ends or two together', () => {
+    const original = Settings.values.contextMenuTabItems
+    try {
+      expect(
+        openSavedTabMenu([
+          { id: 'divider-1', visible: true },
+          { id: 'openTab', visible: true },
+          { id: 'divider-2', visible: true },
+          { id: 'deleteTreeItem', visible: false },
+          { id: 'divider-3', visible: true },
+          { id: 'pinTab', visible: true },
+          { id: 'divider-4', visible: true },
+        ]),
+      ).toEqual(['Open', '---', 'Pin'])
+    } finally {
+      Settings.values.contextMenuTabItems = original
+    }
+  })
+
+  it('greys out unavailable actions, or leaves them out when the user asks', () => {
+    const original = Settings.values.contextMenuTabItems
+    const layout = [
+      { id: 'openTab', visible: true },
+      { id: 'divider-1', visible: true },
+      { id: 'saveTab', visible: true },
+      { id: 'reloadTab', visible: true },
+      { id: 'divider-2', visible: true },
+      { id: 'pinTab', visible: true },
+      { id: 'unpinTab', visible: true },
+    ]
+    try {
+      // A saved, unpinned tab can be opened and pinned, nothing more.
+      expect(openSavedTabMenu(layout)).toEqual([
+        'Open',
+        '---',
+        'Save (disabled)',
+        'Reload (disabled)',
+        '---',
+        'Pin',
+        'Unpin (disabled)',
+      ])
+
+      vi.mocked(browser.menus.create).mockClear()
+      Settings.values.contextMenuHideUnavailableItems = true
+      expect(openSavedTabMenu(layout)).toEqual(['Open', '---', 'Pin'])
+    } finally {
+      Settings.values.contextMenuTabItems = original
+      Settings.values.contextMenuHideUnavailableItems = false
+    }
+  })
+
+  it('leaves unavailable choices and the dividers they strand out of submenus when asked', async () => {
+    Settings.values.contextMenuHideUnavailableItems = true
+    const titles = (parentTitle: string) => {
+      const created = vi
+        .mocked(browser.menus.create)
+        .mock.calls.map(([item]) => item)
+      const parent = created.find((item) => item.title === parentTitle)
+      return created
+        .filter((item) => item.parentId === parent?.id)
+        .map((item) => (item.type === 'separator' ? '---' : item.title))
+    }
+    try {
+      createContextMenu([
+        {
+          id: 'some',
+          label: 'Some',
+          submenu: [
+            { id: 'none', label: 'None', enabled: false },
+            { id: 'afterNone', label: '', type: 'separator' },
+            { id: 'first', label: 'First' },
+          ],
+          loadSubmenu: async () => [
+            { id: 'beforeLoaded', label: '', type: 'separator' },
+            { id: 'loaded', label: 'Loaded' },
+          ],
+        },
+        {
+          id: 'only-loaded',
+          label: 'Only Loaded',
+          submenu: [{ id: 'clear', label: 'Clear', enabled: false }],
+          loadSubmenu: async () => [
+            { id: 'afterClear', label: '', type: 'separator' },
+            { id: 'choice', label: 'Choice' },
+          ],
+        },
+      ])
+
+      await vi.waitFor(() =>
+        expect(browser.menus.refresh).toHaveBeenCalledTimes(2),
+      )
+      expect(titles('Some')).toEqual(['First', '---', 'Loaded'])
+      expect(titles('Only Loaded')).toEqual(['Choice'])
+    } finally {
+      Settings.values.contextMenuHideUnavailableItems = false
+    }
+  })
+
+  it('shows no menu when the user hides every action', () => {
+    const original = Settings.values.contextMenuPanelItems
+    Settings.values.contextMenuPanelItems = original.map((entry) => ({
+      ...entry,
+      visible: false,
+    }))
+
+    try {
+      open(ContextMenuType.Panel)
+
+      expect(browser.menus.removeAll).toHaveBeenCalledTimes(1)
+      expect(browser.menus.create).not.toHaveBeenCalled()
+    } finally {
+      Settings.values.contextMenuPanelItems = original
     }
   })
 })

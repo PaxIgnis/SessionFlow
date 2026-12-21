@@ -867,6 +867,63 @@ describe('settings actions', () => {
     )
   })
 
+  it('loads the actions and order the user chose for each context menu', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const tabItems = [
+      ...DEFAULT_SETTINGS.contextMenuTabItems.slice(1),
+      { ...DEFAULT_SETTINGS.contextMenuTabItems[0], visible: false },
+    ]
+    vi.mocked(browser.storage.local.get).mockResolvedValue({
+      settings: {
+        contextMenuTabItems: tabItems,
+        contextMenuPanelItems: 'not a list',
+      },
+    })
+    const { loadSettingsFromStorage } =
+      await import('@/services/settings-actions')
+
+    await loadSettingsFromStorage()
+
+    expect(Settings.values.contextMenuTabItems).toEqual(tabItems)
+    expect(Settings.values.contextMenuPanelItems).toEqual(
+      DEFAULT_SETTINGS.contextMenuPanelItems,
+    )
+    expect(consoleError).toHaveBeenCalledWith(
+      'Error validating settings contextMenuPanelItems:',
+      expect.any(Error),
+    )
+  })
+
+  it('keeps a context menu layout saved by another context when saving an unrelated setting', async () => {
+    const { loadSettingsFromStorage, saveSettingsToStorage } =
+      await import('@/services/settings-actions')
+    vi.mocked(browser.storage.local.get).mockResolvedValueOnce({
+      settings: structuredClone(DEFAULT_SETTINGS),
+    })
+    await loadSettingsFromStorage()
+    const otherLayout = DEFAULT_SETTINGS.contextMenuWindowItems.map(
+      (entry) => ({ ...entry, visible: entry.id !== 'newTab' }),
+    )
+    Settings.values.openSessionTreeOnStartup = true
+    vi.mocked(browser.storage.local.get).mockResolvedValueOnce({
+      settings: {
+        ...structuredClone(DEFAULT_SETTINGS),
+        contextMenuWindowItems: otherLayout,
+      },
+    })
+
+    await saveSettingsToStorage()
+
+    expect(browser.storage.local.set).toHaveBeenCalledWith({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        openSessionTreeOnStartup: true,
+        contextMenuWindowItems: otherLayout,
+      },
+    })
+    expect(Settings.values.contextMenuWindowItems).toEqual(otherLayout)
+  })
+
   it('reconnects Firefox-restored items by default', () => {
     expect(DEFAULT_SETTINGS.reconnectFirefoxRestoredItems).toBe(true)
   })

@@ -1,4 +1,5 @@
 import { i18n } from '@/services/i18n'
+import type { ContextMenuLayout } from './context-menu'
 import type { KeyboardSettings } from './keyboard'
 export interface SettingsSaveOptions {
   /** Background callers apply effects directly and notify views separately. */
@@ -24,6 +25,12 @@ export interface Settings extends KeyboardSettings {
   contextMenuUnloadDescendants: (typeof SETTINGS_TYPES.contextMenuUnloadDescendants)[number]
   contextMenuSaveDescendants: (typeof SETTINGS_TYPES.contextMenuSaveDescendants)[number]
   contextMenuPinDescendants: (typeof SETTINGS_TYPES.contextMenuPinDescendants)[number]
+  contextMenuWindowItems: ContextMenuLayout
+  contextMenuTabItems: ContextMenuLayout
+  contextMenuNoteItems: ContextMenuLayout
+  contextMenuSeparatorItems: ContextMenuLayout
+  contextMenuPanelItems: ContextMenuLayout
+  contextMenuHideUnavailableItems: boolean
 
   // Storage
   retainPrivateWindows: boolean
@@ -166,6 +173,10 @@ export const OPTIONS = {
     { label: i18n.t('always'), value: 'complete-subtree' },
     { label: i18n.t('onlyIfCollapsed'), value: 'collapsed' },
     { label: i18n.t('never'), value: 'selected-only' },
+  ],
+  contextMenuHideUnavailableItems: [
+    { label: i18n.t('disabled'), value: false },
+    { label: i18n.t('hidden'), value: true },
   ],
   duplicatedItemState: [
     { label: i18n.t('alwaysSaved'), value: 'saved' },

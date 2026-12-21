@@ -1,5 +1,7 @@
 import { i18n } from '@/services/i18n'
 import { DEFAULT_SETTINGS } from '@/defaults/settings'
+import { CONTEXT_MENU_LAYOUT_KEYS } from '@/defaults/context-menu'
+import { normalizeContextMenuLayout } from '@/services/context-menu-layout'
 import { isValidShortcut } from '@/services/keyboard-shortcuts'
 import { Settings as SettingsValues } from '@/services/settings'
 import { TREE_SHORTCUT_KEYS } from '@/types/keyboard'
@@ -39,6 +41,13 @@ const permissionListenerApis = new WeakSet<object>()
 
 type InvalidSettingReporter = (key: string, error: Error) => void
 
+const CONTEXT_MENU_KIND_BY_LAYOUT_KEY = new Map(
+  Object.entries(CONTEXT_MENU_LAYOUT_KEYS).map(([kind, key]) => [
+    key as string,
+    kind as keyof typeof CONTEXT_MENU_LAYOUT_KEYS,
+  ]),
+)
+
 let lastSynchronizedSettings = structuredClone(DEFAULT_SETTINGS)
 let settingsUpdateQueue = Promise.resolve()
 let settingsWriteQueue: Promise<unknown> = Promise.resolve()
@@ -47,6 +56,10 @@ function validateSettingValue<K extends keyof Settings>(
   key: K,
   value: unknown,
 ): Settings[K] {
+  const contextMenuKind = CONTEXT_MENU_KIND_BY_LAYOUT_KEY.get(key)
+  if (contextMenuKind) {
+    return normalizeContextMenuLayout(contextMenuKind, value) as Settings[K]
+  }
   if (key.startsWith('shortcut') && !isValidShortcut(value)) {
     throw new Error(`Invalid keyboard shortcut for ${key}`)
   }
@@ -147,6 +160,16 @@ function clearClashingNewShortcutDefaults(
   }
 }
 
+/**
+ * Whether two values of a setting are the same. List settings are compared by
+ * content: each read and normalization produces new arrays.
+ */
+function sameSettingValue(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true
+  if (!Array.isArray(left) || !Array.isArray(right)) return false
+  return JSON.stringify(left) === JSON.stringify(right)
+}
+
 function replaceSettingsValues(settings: Settings): void {
   Object.assign(SettingsValues.values, settings)
 }
@@ -164,7 +187,9 @@ function applySettingsPreservingLiveEdits(
   const live = toRaw(SettingsValues.values)
   const next = { ...settings } as Record<keyof Settings, unknown>
   for (const key of Object.keys(DEFAULT_SETTINGS) as Array<keyof Settings>) {
-    if (!Object.is(live[key], snapshotAtStart[key])) next[key] = live[key]
+    if (!sameSettingValue(live[key], snapshotAtStart[key])) {
+      next[key] = live[key]
+    }
   }
   Object.assign(SettingsValues.values, next)
 }
@@ -221,7 +246,7 @@ function settingsPatch(
 ): Partial<Settings> {
   const patch: Partial<Settings> = {}
   for (const key of Object.keys(DEFAULT_SETTINGS) as Array<keyof Settings>) {
-    if (!Object.is(current[key], baseline[key])) {
+    if (!sameSettingValue(current[key], baseline[key])) {
       ;(patch as Record<keyof Settings, Settings[keyof Settings]>)[key] =
         current[key]
     }
