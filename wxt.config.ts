@@ -80,6 +80,14 @@ export default defineConfig({
       },
     },
   },
+  hooks: {
+    // WXT 0.21 turned these on in .wxt/tsconfig.json. Adopting them needs code
+    // changes across src/ and tests/, so keep them off until that is done.
+    'prepare:tsconfig': (_, { tsconfig }) => {
+      delete tsconfig.compilerOptions.verbatimModuleSyntax
+      delete tsconfig.compilerOptions.noUncheckedIndexedAccess
+    },
+  },
   modules: ['@wxt-dev/module-vue', '@wxt-dev/i18n/module'],
   srcDir: 'src',
   vite: () => {
