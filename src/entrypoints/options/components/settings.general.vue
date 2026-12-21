@@ -35,7 +35,7 @@ async function showIntroduction(startAt: 'welcome' | 'tips' = 'welcome') {
       <div class="introduction-actions">
         <button
           type="button"
-          class="introduction-button"
+          class="introduction-button options-button"
           :disabled="openingIntroduction"
           :title="i18n.t('onboardingGuideLabel')"
           @click="showIntroduction()"
@@ -44,7 +44,7 @@ async function showIntroduction(startAt: 'welcome' | 'tips' = 'welcome') {
         </button>
         <button
           type="button"
-          class="introduction-button"
+          class="introduction-button options-button"
           :disabled="openingIntroduction"
           @click="showIntroduction('tips')"
         >
@@ -89,7 +89,7 @@ async function showIntroduction(startAt: 'welcome' | 'tips' = 'welcome') {
         </div>
         <button
           type="button"
-          class="introduction-button"
+          class="introduction-button options-button"
           @click="openSessionTreeInTab()"
         >
           {{ i18n.t('openInTab') }}
@@ -141,25 +141,5 @@ async function showIntroduction(startAt: 'welcome' | 'tips' = 'welcome') {
 .introduction-button {
   flex: 0 0 auto;
   max-width: 100%;
-  font: inherit;
-  font-size: 12px;
-  line-height: 1.4;
-  padding: 6px 10px;
-  border: 1px solid var(--options-hairline-strong);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-color-primary);
-  cursor: pointer;
-}
-.introduction-button:hover {
-  background: var(--options-surface);
-}
-.introduction-button:focus-visible {
-  outline: 2px solid var(--options-focus);
-  outline-offset: 2px;
-}
-.introduction-button:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 </style>

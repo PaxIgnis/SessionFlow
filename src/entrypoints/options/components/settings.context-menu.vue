@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { i18n } from '@/services/i18n'
+import ContextMenuItemsEditor from './ContextMenuItemsEditor.vue'
 import DescendantScopeMatrix from './DescendantScopeMatrix.vue'
 import ToggleButton from '@/components/ToggleButton.vue'
 import { Settings } from '@/services/settings'
@@ -26,6 +27,7 @@ import { OPTIONS } from '@/types/settings'
         :options="OPTIONS.duplicatedItemState"
         @update="Settings.saveSettingsToStorage()"
       />
+      <ContextMenuItemsEditor />
     </div>
   </section>
 </template>

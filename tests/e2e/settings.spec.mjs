@@ -34,6 +34,11 @@ describe('settings workflows', () => {
               },
             }),
           )
+          .then(() => window.browser.storage.local.get('settings'))
+          .then(({ settings }) => {
+            delete settings.contextMenuTabItems
+            return window.browser.storage.local.set({ settings })
+          })
           .then(() =>
             window.browser.runtime.sendMessage({ type: 'settingsUpdated' }),
           )
@@ -142,6 +147,94 @@ describe('settings workflows', () => {
       await expect($(selector(key) + ':checked')).toHaveValue(expected[key])
       await options.page.expectStoredSetting(key, expected[key])
     }
+  })
+
+  it('hides, reorders, divides and resets context menu actions and keeps them after reload', async () => {
+    const options = await trackOptionsPage()
+    await options.page.selectSection('settings_context_menu')
+    // Queried afresh each time: the page reloads partway through.
+    const editor = () => $('.context-menu-items')
+    const row = (id) => $(`.context-menu-items li[data-action-id="${id}"]`)
+    const rowIds = () =>
+      browser.execute(() =>
+        Array.from(
+          document.querySelectorAll('.context-menu-items li[data-action-id]'),
+          (item) => item.getAttribute('data-action-id'),
+        ),
+      )
+    const expectStoredTabLayout = async (check, message) => {
+      await browser.waitUntil(
+        async () =>
+          check(
+            (await options.page.storedSetting('contextMenuTabItems')) ?? [],
+          ),
+        { timeout: 10_000, timeoutMsg: message },
+      )
+    }
+
+    await editor().$('button=Window').click()
+    expect(await rowIds()).toContain('editWindowTitle')
+    await editor().$('button=Tab').click()
+    expect(await rowIds()).toContain('editLabel')
+
+    const deleteToggle = await (await row('deleteTreeItem')).$('input')
+    await deleteToggle.scrollIntoView({ block: 'center' })
+    await deleteToggle.click()
+    await expectStoredTabLayout(
+      (layout) =>
+        layout.some(
+          (entry) => entry.id === 'deleteTreeItem' && entry.visible === false,
+        ),
+      'Expected Delete to be stored hidden in the tab menu.',
+    )
+
+    const saveUp = await (await row('saveTab')).$('button[data-direction="up"]')
+    while ((await rowIds())[0] !== 'saveTab') await saveUp.click()
+    // At the top the up arrow is disabled, so focus moves to the down arrow.
+    await expect(
+      await (await row('saveTab')).$('button[data-direction="down"]'),
+    ).toBeFocused()
+    await expectStoredTabLayout(
+      (layout) => layout[0]?.id === 'saveTab',
+      'Expected Save to be stored first in the tab menu.',
+    )
+
+    const addDivider = await editor().$('button=Add Divider')
+    await addDivider.scrollIntoView({ block: 'center' })
+    await addDivider.click()
+    await expectStoredTabLayout(
+      (layout) => layout.at(-1)?.id === 'divider-1',
+      'Expected a divider to be stored at the end of the tab menu.',
+    )
+
+    await browser.refresh()
+    await options.page.expectLoaded()
+    await options.page.selectSection('settings_context_menu')
+    expect((await rowIds())[0]).toBe('saveTab')
+    expect((await rowIds()).at(-1)).toBe('divider-1')
+    await expect(
+      await (await row('deleteTreeItem')).$('input'),
+    ).not.toBeSelected()
+
+    const removeDivider = await (await row('divider-1')).$('.remove-divider')
+    await removeDivider.scrollIntoView({ block: 'center' })
+    await removeDivider.click()
+    await expectStoredTabLayout(
+      (layout) => !layout.some((entry) => entry.id === 'divider-1'),
+      'Expected the divider to be removed from the tab menu.',
+    )
+
+    const reset = await editor().$('button=Reset Menu')
+    await reset.scrollIntoView({ block: 'center' })
+    await reset.click()
+    await expectStoredTabLayout(
+      (layout) =>
+        layout[0]?.id === 'createNote' &&
+        layout.every((entry) => entry.visible),
+      'Expected the tab menu to be stored at its default.',
+    )
+    await expect(reset).toBeDisabled()
+    await expect(await (await row('deleteTreeItem')).$('input')).toBeSelected()
   })
 
   it('disables dependent controls without changing their saved value', async () => {

@@ -37,3 +37,14 @@ export interface ContextMenuConfigItem {
   id: string
   items?: ContextMenuConfigItem[]
 }
+
+/** The menus a user can customize, one per kind of right-click target. */
+export type ContextMenuKind = 'window' | 'tab' | 'note' | 'separator' | 'panel'
+
+/** One action in a user's menu: its place is its index in the layout. */
+export interface ContextMenuLayoutEntry {
+  id: string
+  visible: boolean
+}
+
+export type ContextMenuLayout = ContextMenuLayoutEntry[]

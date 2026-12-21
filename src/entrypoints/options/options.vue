@@ -594,6 +594,27 @@ body {
   user-select: none;
 }
 
+.options-button {
+  padding: 6px 10px;
+  border: 1px solid var(--options-hairline-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-color-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.options-button:hover:not(:disabled) {
+  background: var(--options-surface);
+}
+
+.options-button:focus-visible {
+  outline: 2px solid var(--options-focus);
+  outline-offset: 2px;
+}
+
 button:disabled,
 input:disabled {
   cursor: default;

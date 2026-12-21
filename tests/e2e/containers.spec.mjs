@@ -27,6 +27,7 @@ import {
 } from './support/session-tree-popup.mjs'
 import { createNativeTabGroup } from './support/tab-groups.mjs'
 import {
+  readFirefoxContextMenu,
   readFirefoxContextSubmenu,
   dismissFirefoxContextMenu,
 } from './support/firefox-chrome-context.mjs'
@@ -259,6 +260,53 @@ describe('Firefox container workflows', () => {
     )
     tabIds.push(restored.id)
     expect(await tabCookieStore(restored.id)).toBe(work.cookieStoreId)
+  })
+
+  it('leaves unavailable actions out of the tab menu and its container submenu when asked to', async () => {
+    const work = await trackedContainer({
+      name: 'Hidden actions Work',
+      color: 'green',
+      icon: 'briefcase',
+    })
+    await trackedContainerTab('firefox-default', TITLES.normal)
+    const title = extensionFixtureTitle(TITLES.normal)
+    await sessionTree.updateSettings({ contextMenuHideUnavailableItems: true })
+    // A page does not receive its own settingsUpdated broadcast.
+    await browser.refresh()
+    await sessionTree.expectLoaded()
+    await sessionTree.waitForItemTextVisible(title)
+
+    try {
+      await sessionTree.openTabContextMenu(title)
+      let choices
+      await browser.waitUntil(
+        async () => {
+          choices = await readFirefoxContextSubmenu('Set Container')
+          return choices.some((item) => item.label === work.name)
+        },
+        {
+          timeout: 10_000,
+          timeoutMsg:
+            'Expected the Set Container submenu to load Firefox containers.',
+        },
+      )
+      // The tab has no container to clear, so No Container is left out, and
+      // the divider that followed it goes with it.
+      expect(choices.some((item) => item.label === 'No Container')).toBe(false)
+      expect(choices[0].type).not.toBe('separator')
+      expect(choices.at(-1).label).toBe('New Container')
+
+      const menu = await readFirefoxContextMenu()
+      const labels = menu.items.map((item) => item.label)
+      expect(menu.items.some((item) => item.disabled)).toBe(false)
+      expect(labels).toContain('Pin')
+      expect(labels).not.toContain('Unpin')
+      await dismissFirefoxContextMenu()
+    } finally {
+      await sessionTree.updateSettings({
+        contextMenuHideUnavailableItems: false,
+      })
+    }
   })
 
   it('creates a container and applies it to selected open and saved tabs', async () => {

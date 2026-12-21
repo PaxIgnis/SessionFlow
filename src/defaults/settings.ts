@@ -1,5 +1,6 @@
 import { Settings } from '../types/settings'
 import { DEFAULT_TREE_SHORTCUTS } from '../types/keyboard'
+import { defaultContextMenuLayout } from './context-menu'
 
 export const DEFAULT_SETTINGS: Settings = {
   ...DEFAULT_TREE_SHORTCUTS,
@@ -22,6 +23,12 @@ export const DEFAULT_SETTINGS: Settings = {
   contextMenuUnloadDescendants: 'collapsed',
   contextMenuSaveDescendants: 'collapsed',
   contextMenuPinDescendants: 'collapsed',
+  contextMenuWindowItems: defaultContextMenuLayout('window'),
+  contextMenuTabItems: defaultContextMenuLayout('tab'),
+  contextMenuNoteItems: defaultContextMenuLayout('note'),
+  contextMenuSeparatorItems: defaultContextMenuLayout('separator'),
+  contextMenuPanelItems: defaultContextMenuLayout('panel'),
+  contextMenuHideUnavailableItems: false,
 
   // Storage
   retainPrivateWindows: false,

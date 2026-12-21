@@ -1,11 +1,15 @@
+import { CONTEXT_MENU_LAYOUT_KEYS } from '@/defaults/context-menu'
 import { ContextMenu } from '@/services/context-menu'
+import { contextMenuConfigFromLayout } from '@/services/context-menu-layout'
 import { SessionTree } from '@/services/foreground-tree'
 import { Selection } from '@/services/selection'
 import { withActionItemsCache } from '@/services/selection-actions'
+import { Settings } from '@/services/settings'
 import {
   ContextMenuConfig,
   ContextMenuItem,
   ContextMenuItemType,
+  type ContextMenuKind,
   ContextMenuType,
 } from '@/types/context-menu'
 import type { TreeItem } from '@/types/session-tree'
@@ -22,6 +26,14 @@ interface ItemLocation {
   item: TreeItem
   children: TreeItem[]
   index: number
+}
+
+const CONTEXT_MENU_KIND_BY_TYPE: Record<ContextMenuType, ContextMenuKind> = {
+  [ContextMenuType.Window]: 'window',
+  [ContextMenuType.Tab]: 'tab',
+  [ContextMenuType.Note]: 'note',
+  [ContextMenuType.Separator]: 'separator',
+  [ContextMenuType.Panel]: 'panel',
 }
 
 let contextMenuTrigger: HTMLElement | null = null
@@ -52,24 +64,20 @@ export function open(type: ContextMenuType): void {
   // synchronous so Firefox still associates menu creation with the user's
   // contextmenu gesture. Awaiting removeAll() here can suppress the native menu.
   void ContextMenu.clear()
-  if (!type) return
-  let items: ContextMenuItem[] = []
-  if (type === ContextMenuType.Window) {
-    items = createContextMenuItems(ContextMenu.windowConfig)
-  } else if (type === ContextMenuType.Tab) {
-    items = createContextMenuItems(ContextMenu.tabConfig)
-  } else if (type === ContextMenuType.Note) {
-    items = createContextMenuItems(ContextMenu.noteConfig)
-  } else if (type === ContextMenuType.Separator) {
-    items = createContextMenuItems(ContextMenu.separatorConfig)
-  } else if (type === ContextMenuType.Panel) {
-    // TODO: Implement panel context menu
-    items = createContextMenuItems(ContextMenu.panelConfig)
-  }
+  const kind = CONTEXT_MENU_KIND_BY_TYPE[type]
+  if (!kind) return
+  const items = createContextMenuItems(contextMenuConfig(kind))
   // No items to display
   if (!items.length) return
 
   createContextMenu(items)
+}
+
+/** The actions the user shows in a menu, in the order they chose. */
+export function contextMenuConfig(kind: ContextMenuKind): ContextMenuConfig {
+  return contextMenuConfigFromLayout(
+    Settings.values[CONTEXT_MENU_LAYOUT_KEYS[kind]],
+  )
 }
 
 /**
@@ -94,12 +102,40 @@ function buildContextMenuItems(config: ContextMenuConfig): ContextMenuItem[] {
         items.push(menuItem())
       }
     } else if (item.type === ContextMenuItemType.Separator) {
-      // TODO: Implement separator
+      items.push({ id: item.id, label: '', type: 'separator' })
     } else if (item.type === ContextMenuItemType.Submenu) {
       // TODO: Implement submenu items
     }
   })
-  return items
+  return visibleMenuItems(items)
+}
+
+/**
+ * The items a menu shows: without the ones the user cannot click when they
+ * chose to hide those, and without separators at either end or one after
+ * another, which hidden items or the user's own dividers can leave behind.
+ *
+ * @param followsItems - Items already shown above these, so a separator may
+ *   lead: a submenu's loaded items follow its first ones.
+ */
+function visibleMenuItems(
+  items: ContextMenuItem[],
+  followsItems = false,
+): ContextMenuItem[] {
+  const hideUnavailable = Settings.values.contextMenuHideUnavailableItems
+  const visible: ContextMenuItem[] = []
+  let separatorAllowed = followsItems
+  for (const item of items) {
+    if (item.type === 'separator') {
+      if (separatorAllowed) visible.push(item)
+      separatorAllowed = false
+    } else if (!hideUnavailable || item.enabled !== false) {
+      visible.push(item)
+      separatorAllowed = true
+    }
+  }
+  if (visible.at(-1)?.type === 'separator') visible.pop()
+  return visible
 }
 
 /**
@@ -146,11 +182,13 @@ export function createContextMenu(items: ContextMenuItem[]): void {
       }
       try {
         browser.menus.create(optionProperties)
-        if (item.submenu) createItems(item.submenu, id)
+        const submenu = item.submenu ? visibleMenuItems(item.submenu) : []
+        createItems(submenu, id)
         if (item.loadSubmenu && item.enabled !== false) {
           void item
             .loadSubmenu()
-            .then(async (children) => {
+            .then(async (loaded) => {
+              const children = visibleMenuItems(loaded, submenu.length > 0)
               if (generation !== menuGeneration || !children.length) return
               createItems(children, id)
               await browser.menus.refresh()
