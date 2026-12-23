@@ -12,5 +12,11 @@ export const Selection = {
    */
   anchor: ref<TreeItem | undefined>(undefined),
 
+  /*
+   * The end of a shift-range that moves while the anchor stays put. Shift+arrow
+   * steps it to the next visible row. Cleared whenever the anchor is reset.
+   */
+  rangeEnd: ref<TreeItem | undefined>(undefined),
+
   ...Actions,
 }

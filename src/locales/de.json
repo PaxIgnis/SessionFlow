@@ -384,6 +384,7 @@
   "keyboardClearAction": "Tastenkürzel für $1 leeren",
   "keyboardDeleteWarning": "Entfernt das Element dauerhaft aus dem Sitzungsbaum, auch gespeicherte Elemente. Offene Tabs und Fenster werden auch in Firefox geschlossen.",
   "keyboardDuplicateShortcut": "Dieses Tastenkürzel ist bereits einer anderen Aktion zugewiesen.",
+  "keyboardExtendSelection": "Auswahl bis zum vorherigen / nächsten sichtbaren Element erweitern.",
   "keyboardFirefoxWide": "Firefox-weite Tastenkürzel",
   "keyboardFixedNavigation": "Feste Navigation",
   "keyboardIndent": "Einzug verringern / erhöhen.",

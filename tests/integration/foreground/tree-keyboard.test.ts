@@ -181,6 +181,128 @@ describe('tree keyboard interaction', () => {
     ).toBeUndefined()
   })
 
+  it('extends and shrinks a range from the anchor with Shift+Up/Down', async () => {
+    const [window, parent, child, sibling, note, separator] = fixture()
+    const visible = [window, parent, sibling, note, separator]
+    const selectedUids = () =>
+      Selection.selectedItems.value.map(({ item }) => item.uid)
+    selectKeyboardItem(sibling)
+    const event = keydown('ArrowDown', { shiftKey: true })
+    await handleTreeKeydown(event, visible)
+    expect(event.preventDefault).toHaveBeenCalledOnce()
+    await handleTreeKeydown(keydown('ArrowDown', { shiftKey: true }), visible)
+    expect(selectedUids()).toEqual([sibling.uid, note.uid, separator.uid])
+    // Stops at the tree end instead of wrapping like plain arrows.
+    await handleTreeKeydown(keydown('ArrowDown', { shiftKey: true }), visible)
+    expect(selectedUids()).toEqual([sibling.uid, note.uid, separator.uid])
+    // Reversing shrinks back to the anchor, then grows past it.
+    await handleTreeKeydown(keydown('ArrowUp', { shiftKey: true }), visible)
+    await handleTreeKeydown(keydown('ArrowUp', { shiftKey: true }), visible)
+    expect(selectedUids()).toEqual([sibling.uid])
+    await handleTreeKeydown(keydown('ArrowUp', { shiftKey: true }), visible)
+    // Like shift-click, the range covers the hidden child in between.
+    expect(selectedUids()).toEqual([parent.uid, child.uid, sibling.uid])
+    expect(Selection.anchor.value?.uid).toBe(sibling.uid)
+    // A plain arrow drops the range and moves on from its end.
+    await handleTreeKeydown(keydown('ArrowUp'), visible)
+    expect(selectedUids()).toEqual([window.uid])
+    expect(Selection.rangeEnd.value).toBeUndefined()
+  })
+
+  it('continues a shift-click range with Shift+arrows from the clicked end', async () => {
+    const [window, parent, child, sibling, note] = fixture()
+    const visible = [window, parent, child, sibling, note]
+    Selection.selectItem(parent, SelectionType.TAB, {
+      shiftKey: false,
+    } as MouseEvent)
+    Selection.selectItem(sibling, SelectionType.TAB, {
+      shiftKey: true,
+    } as MouseEvent)
+    await handleTreeKeydown(keydown('ArrowDown', { shiftKey: true }), visible)
+    expect(Selection.selectedItems.value.map(({ item }) => item.uid)).toEqual([
+      parent.uid,
+      child.uid,
+      sibling.uid,
+      note.uid,
+    ])
+    // A plain click resets the range end to the clicked item.
+    Selection.selectItem(note, SelectionType.NOTE, {
+      shiftKey: false,
+    } as MouseEvent)
+    expect(Selection.rangeEnd.value).toBeUndefined()
+    await handleTreeKeydown(keydown('ArrowUp', { shiftKey: true }), visible)
+    expect(Selection.selectedItems.value.map(({ item }) => item.uid)).toEqual([
+      sibling.uid,
+      note.uid,
+    ])
+  })
+
+  it('ignores Shift+arrows with nothing selected or focused, and Ctrl+Shift+arrows', async () => {
+    const items = fixture()
+    const event = keydown('ArrowDown', { shiftKey: true })
+    await handleTreeKeydown(event, items)
+    expect(event.preventDefault).not.toHaveBeenCalled()
+    expect(Selection.selectedItems.value).toEqual([])
+    selectKeyboardItem(items[1])
+    await handleTreeKeydown(
+      keydown('ArrowDown', { shiftKey: true, ctrlKey: true }),
+      items,
+    )
+    expect(Selection.selectedItems.value.map(({ item }) => item.uid)).toEqual([
+      items[1].uid,
+    ])
+  })
+
+  it('starts a Shift+arrow range at the focused row, and restarts it when the anchor is gone', async () => {
+    const [window, parent, child, sibling] = fixture()
+    const visible = [window, parent, child, sibling]
+    const row = {
+      closest: (selector: string) =>
+        selector === '[drag-and-drop-id]'
+          ? { getAttribute: () => parent.uid }
+          : null,
+    } as unknown as HTMLElement
+    await handleTreeKeydown(
+      keydown('ArrowDown', { shiftKey: true, target: row }),
+      visible,
+    )
+    expect(Selection.selectedItems.value.map(({ item }) => item.uid)).toEqual([
+      parent.uid,
+      child.uid,
+    ])
+    // An anchor no longer in the tree cannot range: select the next row only.
+    Selection.anchor.value = { ...window, uid: 'removed' as UID }
+    await handleTreeKeydown(keydown('ArrowDown', { shiftKey: true }), visible)
+    expect(Selection.selectedItems.value.map(({ item }) => item.uid)).toEqual([
+      sibling.uid,
+    ])
+    expect(Selection.anchor.value?.uid).toBe(sibling.uid)
+  })
+
+  it('uses the active end after an update swaps the range end object', async () => {
+    const [window, parent, child, sibling, note] = fixture()
+    selectKeyboardItem(parent)
+    await handleTreeKeydown(keydown('ArrowDown', { shiftKey: true }), [
+      window,
+      parent,
+      child,
+      sibling,
+      note,
+    ])
+    fixture()
+    Selection.reconcileSelection()
+    const current = getLogicalTreeOrder()
+    expect(Selection.rangeEnd.value).toBe(
+      current.find((item) => item.uid === child.uid),
+    )
+    await handleTreeKeydown(keydown('ArrowDown', { shiftKey: true }), current)
+    expect(Selection.selectedItems.value.map(({ item }) => item.uid)).toEqual([
+      parent.uid,
+      child.uid,
+      sibling.uid,
+    ])
+  })
+
   it('uses the same activation as double-click, and opens notes for editing', async () => {
     const items = fixture()
     const activate = vi

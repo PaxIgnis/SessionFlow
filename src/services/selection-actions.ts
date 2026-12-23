@@ -30,6 +30,7 @@ export function selectItem(item: TreeItem, type: SelectionType, e: MouseEvent) {
 
   // Every non-range click re-anchors; only shift-ranges leave the anchor put.
   Selection.anchor.value = item
+  Selection.rangeEnd.value = undefined
 
   if (item.selected && ctrlKey) {
     // If the item is already selected and ctrl/meta key is pressed, deselect & remove from selection
@@ -69,10 +70,17 @@ export function selectItem(item: TreeItem, type: SelectionType, e: MouseEvent) {
   }
 }
 
-function selectItemRange(
+/**
+ * Selects every item from `firstItem` to `lastItem` in logical tree order, as
+ * shift-click and Shift+arrow do. `firstItem` stays the anchor and `lastItem`
+ * becomes the range end that the next Shift+arrow extends from.
+ *
+ * @returns false when either item is no longer in the tree.
+ */
+export function selectItemRange(
   firstItem: TreeItem,
   lastItem: TreeItem,
-  additive: boolean,
+  additive = false,
 ): boolean {
   const logicalItems = getLogicalTreeOrder()
   const firstIndex = logicalItems.findIndex(
@@ -87,6 +95,7 @@ function selectItemRange(
   // The fill runs in tree order and clearSelection drops the anchor, so put it
   // back: extending upward must keep ranging from where the user started.
   Selection.anchor.value = firstItem
+  Selection.rangeEnd.value = lastItem
   return true
 }
 
@@ -137,11 +146,11 @@ export function reconcileSelection(): void {
   }
   if (changed) Selection.selectedItems.value = next
 
-  const anchor = Selection.anchor.value
-  if (anchor) {
-    const current = findCurrentItem(anchor.uid)
-    if (!current || toRaw(current) !== toRaw(anchor))
-      Selection.anchor.value = current
+  for (const end of [Selection.anchor, Selection.rangeEnd]) {
+    const previous = end.value
+    if (!previous) continue
+    const current = findCurrentItem(previous.uid)
+    if (!current || toRaw(current) !== toRaw(previous)) end.value = current
   }
 }
 
@@ -371,6 +380,7 @@ export function clearSelection() {
   })
   Selection.selectedItems.value = []
   Selection.anchor.value = undefined
+  Selection.rangeEnd.value = undefined
 }
 
 export function getSelectedWindows(): Array<Window> {
@@ -430,6 +440,7 @@ export function selectItemForContextMenu(
     item.selected = true
     Selection.selectedItems.value.push({ item, type })
     Selection.anchor.value = item
+    Selection.rangeEnd.value = undefined
   } else if (!item.selected && !ctrlKey) {
     // If ctrl/meta is not pressed, clear all selection and select item
     clearSelection()
