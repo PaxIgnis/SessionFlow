@@ -419,6 +419,78 @@ describe('keyboard mappings and tree navigation', () => {
     await browser.keys('Escape')
   })
 
+  it('extends, shrinks, and continues a range selection with Shift+Up/Down', async () => {
+    await openTree()
+    // Root notes are appended, so these are the last four rows of the tree.
+    for (const text of ['Range A', 'Range B', 'Range C', 'Range D']) {
+      await page.sendTreeCommand({ action: 'createNote', text })
+      const tree = await page.backgroundTreeSnapshot()
+      noteUids.push(tree.find((item) => item.text === text).uid)
+    }
+    const [a, b, c, d] = noteUids
+    await (await page.treeItemByUid(d)).waitForDisplayed()
+    const expectSelected = async (expected, focused) => {
+      await browser.waitUntil(
+        async () => {
+          const selected = await browser.execute(() =>
+            [...document.querySelectorAll('.tree-item-selected')].map((row) =>
+              row.getAttribute('drag-and-drop-id'),
+            ),
+          )
+          return (
+            selected.length === expected.length &&
+            expected.every((uid) => selected.includes(uid))
+          )
+        },
+        { timeoutMsg: `Expected exactly ${expected.length} selected rows.` },
+      )
+      await expect(await page.treeItemByUid(focused)).toBeFocused()
+    }
+    const lastVisibleUid = await browser.execute(() =>
+      [...document.querySelectorAll('.tree-item[drag-and-drop-id]')]
+        .filter((row) => row.getClientRects().length)
+        .at(-1)
+        ?.getAttribute('drag-and-drop-id'),
+    )
+    expect(lastVisibleUid).toBe(d)
+
+    const rowB = await page.treeItemByUid(b)
+    await rowB.scrollIntoView({ block: 'center', inline: 'nearest' })
+    await rowB.click()
+    await chord([Key.Shift], Key.ArrowDown)
+    await expectSelected([b, c], c)
+    await chord([Key.Shift], Key.ArrowDown)
+    await expectSelected([b, c, d], d)
+    // Stops at the last row instead of wrapping like plain arrows.
+    await chord([Key.Shift], Key.ArrowDown)
+    await expectSelected([b, c, d], d)
+    // Reversing shrinks back to the anchor, then grows past it.
+    await chord([Key.Shift], Key.ArrowUp)
+    await chord([Key.Shift], Key.ArrowUp)
+    await expectSelected([b], b)
+    await chord([Key.Shift], Key.ArrowUp)
+    await expectSelected([a, b], a)
+    // A plain arrow drops the range and moves on from the row reached.
+    await browser.keys('ArrowDown')
+    await expectSelected([b], b)
+
+    // Shift+arrow continues a shift-click range from the clicked end.
+    await (await page.treeItemByUid(a)).click()
+    // One action per tick on each source, so the click lands while Shift is held.
+    await browser.actions([
+      browser.action('key').down(Key.Shift).pause(0).pause(0).up(Key.Shift),
+      browser
+        .action('pointer')
+        .move({ origin: await page.treeItemByUid(c) })
+        .down()
+        .up()
+        .pause(0),
+    ])
+    await expectSelected([a, b, c], c)
+    await chord([Key.Shift], Key.ArrowDown)
+    await expectSelected([a, b, c, d], d)
+  })
+
   it('unloads a background tab in Firefox and shows it as unloaded in the tree', async () => {
     await openTree({ shortcutUnload: 'U' })
     // The second tab takes focus, leaving the first one eligible for unloading.

@@ -404,6 +404,7 @@
   "keyboardClearAction": "Effacer le raccourci pour $1",
   "keyboardDeleteWarning": "Supprime définitivement l’élément de l’arbre, y compris les éléments enregistrés. Les onglets et fenêtres ouverts sont aussi fermés dans Firefox.",
   "keyboardDuplicateShortcut": "Ce raccourci est déjà attribué à une autre action.",
+  "keyboardExtendSelection": "Étendre la sélection à l’élément visible précédent / suivant.",
   "keyboardFirefoxWide": "Raccourcis dans tout Firefox",
   "keyboardFixedNavigation": "Navigation fixe",
   "keyboardIndent": "Réduire / augmenter le retrait.",

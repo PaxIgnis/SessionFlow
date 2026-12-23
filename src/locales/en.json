@@ -384,6 +384,7 @@
   "keyboardClearAction": "Clear shortcut for $1",
   "keyboardDeleteWarning": "Permanently removes the item from the session tree, including saved items. Open tabs and windows are also closed in Firefox.",
   "keyboardDuplicateShortcut": "This shortcut is already assigned to another action.",
+  "keyboardExtendSelection": "Extend the selection to the previous / next visible item.",
   "keyboardFirefoxWide": "Firefox-wide shortcuts",
   "keyboardFixedNavigation": "Fixed navigation",
   "keyboardIndent": "Decrease / increase indent.",

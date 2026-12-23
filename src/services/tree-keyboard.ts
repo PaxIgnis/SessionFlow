@@ -40,11 +40,15 @@ import {
 } from '@/types/session-tree'
 import { nextTick, watch } from 'vue'
 
+/** The row the keyboard acts from: the moving end of a range, else its anchor. */
 function currentItem(): TreeItem | undefined {
   const selected = Selection.selectedItems.value
+  const selectedUid = (end: TreeItem | undefined) =>
+    end && selected.find(({ item }) => item.uid === end.uid)?.item.uid
   const uid =
-    selected.find(({ item }) => item.uid === Selection.anchor.value?.uid)?.item
-      .uid ?? selected.at(-1)?.item.uid
+    selectedUid(Selection.rangeEnd.value) ??
+    selectedUid(Selection.anchor.value) ??
+    selected.at(-1)?.item.uid
   return getLogicalTreeOrder().find((item) => item.uid === uid)
 }
 
@@ -61,6 +65,10 @@ export function selectKeyboardItem(item: TreeItem): void {
           : SelectionType.SEPARATOR
   Selection.selectedItems.value = [{ item, type }]
   Selection.anchor.value = item
+  focusRow(item)
+}
+
+function focusRow(item: TreeItem): void {
   void nextTick(() => {
     if (typeof document === 'undefined') return
     const row = document.querySelector<HTMLElement>(
@@ -69,6 +77,43 @@ export function selectKeyboardItem(item: TreeItem): void {
     row?.focus({ preventScroll: true })
     row?.scrollIntoView({ block: 'nearest' })
   })
+}
+
+/**
+ * Shift+Up/Down: step the range end to the previous / next visible row and
+ * select everything between it and the anchor, as shift-click does. Unlike
+ * plain arrows it stops at the tree ends instead of wrapping.
+ *
+ * @param start - The item to anchor on when nothing is selected yet.
+ */
+export function extendKeyboardSelection(
+  key: 'ArrowUp' | 'ArrowDown',
+  visible: readonly TreeItem[],
+  start?: TreeItem,
+): void {
+  const current = currentItem()
+  const anchor = Selection.anchor.value ?? current ?? start
+  if (!anchor) return
+  const index = [Selection.rangeEnd.value, anchor, current]
+    .map((end) => visible.findIndex((row) => row.uid === end?.uid))
+    .find((position) => position >= 0)
+  if (index === undefined) return
+  const next = visible[index + (key === 'ArrowUp' ? -1 : 1)]
+  if (!next) return
+  // If the anchor has left the tree, start a new range at the next row.
+  if (Selection.selectItemRange(anchor, next)) focusRow(next)
+  else selectKeyboardItem(next)
+}
+
+/** The visible row that holds keyboard focus, if the event came from one. */
+function focusedRow(
+  target: HTMLElement | null,
+  visible: readonly TreeItem[],
+): TreeItem | undefined {
+  const uid = target
+    ?.closest('[drag-and-drop-id]')
+    ?.getAttribute('drag-and-drop-id')
+  return uid ? visible.find((candidate) => candidate.uid === uid) : undefined
 }
 
 export function navigationTarget(
@@ -366,19 +411,26 @@ export async function handleTreeKeydown(
   }
   const item = currentItem()
   if (
+    (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
+    event.shiftKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey
+  ) {
+    const focused = focusedRow(target, visible)
+    if (!item && !focused) return
+    event.preventDefault()
+    extendKeyboardSelection(event.key, visible, focused)
+    return
+  }
+  if (
     event.key.startsWith('Arrow') &&
     !event.shiftKey &&
     !event.metaKey &&
     !(event.ctrlKey && event.altKey)
   ) {
-    const focusedUid = target
-      ?.closest('[drag-and-drop-id]')
-      ?.getAttribute('drag-and-drop-id')
     const navigationItem =
-      item ??
-      (!event.ctrlKey
-        ? visible.find((candidate) => candidate.uid === focusedUid)
-        : undefined)
+      item ?? (!event.ctrlKey ? focusedRow(target, visible) : undefined)
     if (!navigationItem) return
     if (event.altKey && !['ArrowUp', 'ArrowDown'].includes(event.key)) return
     event.preventDefault()

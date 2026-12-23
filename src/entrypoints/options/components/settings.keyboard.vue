@@ -372,6 +372,8 @@ onUnmounted(() => {
       <dd>{{ i18n.t('keyboardNavigateRows') }}</dd>
       <dt>← / →</dt>
       <dd>{{ i18n.t('keyboardNavigateHierarchy') }}</dd>
+      <dt>Shift + ↑ / ↓</dt>
+      <dd>{{ i18n.t('keyboardExtendSelection') }}</dd>
       <dt>Ctrl + ↑ / ↓</dt>
       <dd>{{ i18n.t('keyboardMoveRows') }}</dd>
       <dt>Ctrl + ← / →</dt>
