@@ -18,8 +18,19 @@ import {
 } from '@/types/session-tree'
 import { emitTreeDelta } from './runtime-port-service'
 
+/** Pages Firefox shows in the window it opens at launch. */
+const LAUNCH_PAGES = new Set([
+  'about:home',
+  'about:newtab',
+  'about:blank',
+  'chrome://browser/content/blanktab.html',
+])
+const LAUNCH_PAGE_LOAD_TIMEOUT_MS = 3_000
+const LAUNCH_PAGE_LOAD_POLL_MS = 100
+
 const startupOpenTabUids = new Set<UID>()
 const pendingStartupTabUids = new Set<UID>()
+let launchWindowId: number | undefined
 let sessionTreePersistenceQueue = Promise.resolve()
 
 /**
@@ -55,6 +66,7 @@ export async function initializeWindows(): Promise<void> {
     const matchedWindowUids = new Set<UID>()
     const openWindowUIDs = new Set<UID>()
     const tabUIDsToOpenOnStartup = new Set<UID>()
+    launchWindowId = undefined
     Tree.Items.filter(Tree.isWindow).forEach((w) => {
       if (w.state !== State.SAVED) {
         openWindowUIDs.add(w.uid)
@@ -117,6 +129,9 @@ export async function initializeWindows(): Promise<void> {
           }),
         }
         Tree.Items.push(newWindow)
+        if (currentWindows.length === 1 && isBlankLaunchWindow(win)) {
+          launchWindowId = win.id
+        }
       }
     })
     // collect uids for session restore and cleanup states
@@ -181,6 +196,9 @@ export async function restoreStartupTabs(): Promise<void> {
   if (pendingStartupTabUids.size === 0) return
   const tabUids = [...pendingStartupTabUids]
   pendingStartupTabUids.clear()
+  const blankWindowId = launchWindowId
+  launchWindowId = undefined
+  let closingLaunchWindow: Promise<void> | undefined
   for (const tabUid of tabUids) {
     const tab = Tree.tabsByUid.get(tabUid)
     if (!tab) {
@@ -194,6 +212,63 @@ export async function restoreStartupTabs(): Promise<void> {
     }).catch((error) => {
       console.error('Error restoring startup tab:', error)
     })
+    // Close the blank window once a saved one is open, without holding up the
+    // remaining tabs.
+    if (
+      blankWindowId !== undefined &&
+      Tree.tabsByUid.get(tabUid)?.state !== State.SAVED
+    ) {
+      closingLaunchWindow ??= closeLaunchWindow(blankWindowId)
+    }
+  }
+  await closingLaunchWindow
+}
+
+/** Whether a window looks like the one Firefox opens at launch, still unused. */
+function isBlankLaunchWindow(window: browser.windows.Window): boolean {
+  const [tab, ...otherTabs] = window.tabs ?? []
+  return (
+    window.type === 'normal' &&
+    !window.incognito &&
+    tab !== undefined &&
+    otherTabs.length === 0 &&
+    !tab.pinned &&
+    LAUNCH_PAGES.has(tab.url ?? '')
+  )
+}
+
+/**
+ * Closes the blank window Firefox opened at launch, now that a saved window has
+ * been restored. Keeps it if it has been used or is the only window left, since
+ * closing that one would quit Firefox.
+ */
+async function closeLaunchWindow(windowId: number): Promise<void> {
+  const deadline = Date.now() + LAUNCH_PAGE_LOAD_TIMEOUT_MS
+  try {
+    while (true) {
+      const windows = await browser.windows.getAll({
+        populate: true,
+        windowTypes: ['normal'],
+      })
+      const launchWindow = windows.find((window) => window.id === windowId)
+      if (!launchWindow || windows.length < 2) return
+      if (!isBlankLaunchWindow(launchWindow)) return
+      // A loading tab still reports its old page, so it may be on its way to an
+      // address the user entered or to a link that started Firefox.
+      if (launchWindow.tabs?.[0].status !== 'loading') break
+      if (Date.now() >= deadline) return
+      await new Promise((resolve) =>
+        setTimeout(resolve, LAUNCH_PAGE_LOAD_POLL_MS),
+      )
+    }
+    const treeWindow = Tree.Items.filter(Tree.isWindow).find(
+      (window) => window.id === windowId,
+    )
+    if (treeWindow) {
+      await Tree.closeWindow({ windowId, windowUid: treeWindow.uid })
+    }
+  } catch (error) {
+    console.error('Error closing the Firefox launch window:', error)
   }
 }
 
