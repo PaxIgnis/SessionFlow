@@ -309,7 +309,148 @@ describe('Firefox startup and persistent data', () => {
     ])
     await closeSessionTreePopup(activePopup.originalHandle)
   })
+
+  it('ST-26 closes the blank Firefox launch window after restoring saved windows', async () => {
+    await openSessionTreePage()
+    await updateStoredSettings({ restorePreviousSessionOnStartup: true })
+    await writeStoredSessionTree([
+      launchFixtureWindow('launch-window-a', ['launch-a1', 'launch-a2']),
+      launchFixtureWindow('launch-window-b', ['launch-b1']),
+    ])
+
+    // Firefox opens its home page instead of restoring the session itself.
+    await browser.reloadSession(
+      withFirefoxPrefs({
+        'browser.startup.page': 1,
+        'browser.startup.homepage': 'about:home',
+        'browser.sessionstore.resume_from_crash': false,
+      }),
+    )
+
+    // The launch tab counts as a third tab until it closes, so the number of
+    // handles alone does not show that the restore is done.
+    const expectedUids = ['launch-a1', 'launch-a2', 'launch-b1']
+    await browser.waitUntil(
+      async () => {
+        const handles = await browser.getWindowHandles()
+        if (handles.length !== expectedUids.length) return false
+        try {
+          for (const handle of handles) {
+            await browser.switchToWindow(handle)
+            if ((await browser.getUrl()).startsWith('about:')) return false
+          }
+        } catch {
+          // The launch tab closed while it was being checked.
+          return false
+        }
+        return true
+      },
+      {
+        timeout: 30_000,
+        timeoutMsg: 'Expected only the three restored tabs to be open.',
+      },
+    )
+    const popup = await openSessionTreePopup()
+    const sessionTree = new SessionTreePage()
+    await sessionTree.expectLoaded()
+    await sessionTree.waitForBackgroundTree(
+      (tree) =>
+        expectedUids.every((uid) => {
+          const tab = findItemByUid(tree, uid)
+          return tab && tab.state !== TreeItemState.Saved
+        }),
+      'Expected every saved tab to be restored.',
+    )
+
+    const tree = await sessionTree.backgroundTreeSnapshot()
+    expect(windowsInTree(tree).map((windowItem) => windowItem.uid)).toEqual([
+      'launch-window-a',
+      'launch-window-b',
+    ])
+    const liveWindows = await normalBrowserWindows()
+    expect(liveWindows).toHaveLength(2)
+    for (const windowItem of windowsInTree(tree)) {
+      expect(
+        liveWindows.find((liveWindow) => liveWindow.id === windowItem.id)
+          ?.tabIds,
+      ).toEqual(tabsInWindow(windowItem).map((tab) => tab.id))
+    }
+
+    await updateStoredSettings({ restorePreviousSessionOnStartup: false })
+    await closeSessionTreePopup(popup.originalHandle)
+  })
 })
+
+function launchFixtureWindow(uid, tabUids) {
+  return {
+    type: 0,
+    uid,
+    id: 9_000,
+    incognito: false,
+    selected: false,
+    state: TreeItemState.Open,
+    indentLevel: 0,
+    children: tabUids.map((tabUid, index) => ({
+      type: 1,
+      uid: tabUid,
+      active: index === 0,
+      id: 9_001 + index,
+      selected: false,
+      state: TreeItemState.Open,
+      title: tabUid,
+      url: fixtureDataUrl(tabUid),
+      windowUid: uid,
+      indentLevel: 1,
+      pinned: false,
+    })),
+  }
+}
+
+function withFirefoxPrefs(prefs) {
+  const requested = browser.options.capabilities
+  const firefoxOptions = requested['moz:firefoxOptions']
+  return {
+    ...requested,
+    'moz:firefoxOptions': {
+      ...firefoxOptions,
+      prefs: { ...firefoxOptions.prefs, ...prefs },
+    },
+  }
+}
+
+async function updateStoredSettings(changes) {
+  const response = await browser.executeAsync((values, done) => {
+    window.browser.storage.local
+      .get('settings')
+      .then(({ settings }) =>
+        window.browser.storage.local.set({
+          settings: { ...settings, ...values },
+        }),
+      )
+      .then(() => done({ ok: true }))
+      .catch((error) => done({ ok: false, error: String(error) }))
+  }, changes)
+  expect(response).toEqual({ ok: true })
+}
+
+async function normalBrowserWindows() {
+  const response = await browser.executeAsync((done) => {
+    window.browser.windows
+      .getAll({ populate: true, windowTypes: ['normal'] })
+      .then((windows) =>
+        done({
+          ok: true,
+          windows: windows.map(({ id, tabs }) => ({
+            id,
+            tabIds: tabs.map((tab) => tab.id),
+          })),
+        }),
+      )
+      .catch((error) => done({ ok: false, error: String(error) }))
+  })
+  expect(response.ok).toBe(true)
+  return response.windows
+}
 
 async function openSessionTreePage() {
   await browser.url(SESSION_TREE_URL)
