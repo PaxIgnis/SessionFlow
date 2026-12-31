@@ -321,9 +321,7 @@ describe('tree keyboard interaction', () => {
     const activate = vi
       .spyOn(Messages, 'treeItemDoubleClick')
       .mockResolvedValue()
-    const collapse = vi
-      .spyOn(Messages, 'toggleCollapseTab')
-      .mockImplementation(() => undefined)
+    const collapse = vi.spyOn(Messages, 'toggleCollapseTab').mockResolvedValue()
     Settings.values.shortcutActivate = 'A'
     Settings.values.shortcutCollapse = 'Ctrl+K'
     selectKeyboardItem(items[1])

@@ -98,6 +98,7 @@
   "chromespecificURLsWerePreservedButMayNotOpenInFirefox": "Les URL propres à Chrome ont été conservées, mais risquent de ne pas s’ouvrir dans Firefox.",
   "clipboard": "Presse-papiers",
   "clipboardWritePermissionDenied": "L’accès au presse-papiers n’a pas été accordé. Vous pouvez exporter le JSON dans un fichier à la place.",
+  "closeSearch": "Fermer la recherche",
   "collapseAllWindows": "Replier toutes les fenêtres",
   "collapseItem": "Replier l’élément",
   "collectionNumber": "Collection $1",
@@ -190,6 +191,11 @@
   },
   "countOpen": "ouverts : $1",
   "countSaved": "enregistrés : $1",
+  "countSearchResult": {
+    "0": "$1 résultat",
+    "1": "$1 résultat",
+    "n": "$1 résultats"
+  },
   "countSeparator": {
     "0": "$1 séparateur",
     "1": "$1 séparateur",
@@ -450,6 +456,7 @@
   "noContainer": "Aucun conteneur",
   "noFaviconsMissing": "Aucune favicon ne manque.",
   "noItems": "aucun élément",
+  "noSearchResults": "Aucun résultat",
   "noSnapshotsYetAutomaticSnapshotsAreOffSoTakeOne": "Aucun instantané pour le moment. Les instantanés automatiques sont désactivés ; créez-en un maintenant.",
   "noTabGroup": "Aucun groupe d’onglets",
   "noTabs": "Aucun onglet",
@@ -734,6 +741,7 @@
   "savedTabNotFound": "Onglet enregistré introuvable",
   "savedTabWindowNotFound": "Fenêtre parente de l’onglet enregistré introuvable",
   "savedWindowNotFound": "Fenêtre enregistrée introuvable",
+  "searchTree": "Rechercher dans les onglets, fenêtres et notes",
   "seconds": "Secondes",
   "selectExtensionsThenSessionFlow": "Sélectionnez « Extensions », puis « Session Flow ».",
   "selectItem": "Sélectionner $1",
@@ -780,6 +788,7 @@
   "shortcutPin": "Épingler / détacher les onglets",
   "shortcutReload": "Actualiser les onglets",
   "shortcutSave": "Enregistrer l’onglet / la fenêtre",
+  "shortcutSearch": "Rechercher dans l’arborescence",
   "shortcutSnapshot": "Créer un instantané maintenant",
   "shortcutUnload": "Décharger les onglets",
   "shouldActionApplyToUnselectedChildren": "(L’action doit-elle s’appliquer aux enfants non sélectionnés)",

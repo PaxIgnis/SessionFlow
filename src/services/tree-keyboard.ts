@@ -28,6 +28,12 @@ import {
   pasteTreeItems,
   TreeClipboard,
 } from '@/services/tree-clipboard'
+import {
+  closeTreeSearch,
+  openTreeSearch,
+  treeSearchVisible,
+  TreeSearchView,
+} from '@/services/tree-search-view'
 import type { TreeShortcutKey } from '@/types/keyboard'
 import {
   DragType,
@@ -385,18 +391,36 @@ function hasTextSelection(): boolean {
   return !!selection && !selection.isCollapsed && selection.toString() !== ''
 }
 
+/** Controls that handle keys such as Enter, Space and letters themselves. */
+const CONTROL_SELECTOR =
+  'input, textarea, select, button, a, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="dialog"]'
+
 export async function handleTreeKeydown(
   event: KeyboardEvent,
   visible: readonly TreeItem[],
 ): Promise<void> {
   if (event.defaultPrevented || event.isComposing || ModalState.active) return
   const target = event.target as HTMLElement | null
+  const usesOwnKeys = !!target?.closest?.(CONTROL_SELECTOR)
+  const shortcut = matchingTreeShortcut(event, Settings.values)
+  // With a modifier it also works from the search box and buttons. A plain key
+  // is left to them, as it may type a letter or press the button.
   if (
-    target?.closest?.(
-      'input, textarea, select, button, a, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="dialog"]',
-    )
-  )
+    shortcut === 'shortcutSearch' &&
+    (event.ctrlKey || event.altKey || event.metaKey || !usesOwnKeys)
+  ) {
+    event.preventDefault()
+    openTreeSearch()
     return
+  }
+  // The tree is covered, so its shortcuts would act on rows out of sight.
+  if (treeSearchVisible.value) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      closeTreeSearch()
+    }
+    return
+  }
   if (
     event.key === 'Escape' &&
     TreeClipboard.mode === 'cut' &&
@@ -409,6 +433,12 @@ export async function handleTreeKeydown(
     clearTreeClipboard()
     return
   }
+  if (event.key === 'Escape' && TreeSearchView.barOpen) {
+    event.preventDefault()
+    closeTreeSearch()
+    return
+  }
+  if (usesOwnKeys) return
   const item = currentItem()
   if (
     (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
@@ -503,7 +533,6 @@ export async function handleTreeKeydown(
     }
     return
   }
-  const shortcut = matchingTreeShortcut(event, Settings.values)
   if (!shortcut) return
   if (
     !item &&

@@ -10,6 +10,7 @@ import SessionRootComposition from '@/components/SessionRootComposition.vue'
 import SessionTreeNotification from '@/components/SessionTreeNotification.vue'
 import SessionTreeToolbar from '@/components/SessionTreeToolbar.vue'
 import TreeItem from '@/components/TreeItem.vue'
+import TreeSearch from '@/components/TreeSearch.vue'
 import { ContextMenu } from '@/services/context-menu'
 import { DragAndDrop } from '@/services/drag-and-drop'
 import { Favicons } from '@/services/favicons'
@@ -28,6 +29,11 @@ import * as ToolbarActions from '@/services/session-tree-toolbar-actions'
 import { Settings } from '@/services/settings'
 import { setupTreeClipboard } from '@/services/tree-clipboard'
 import { setupTreeKeyboard } from '@/services/tree-keyboard'
+import {
+  openTreeSearch,
+  TreeSearchView,
+  treeSearchVisible,
+} from '@/services/tree-search-view'
 import { createFrameTreeUpdateScheduler } from '@/services/tree-update-scheduler'
 import {
   createTreeItemTally,
@@ -89,7 +95,11 @@ const ROOT_COLLAPSED_KEY = 'sessionTreeRootCollapsed'
 const rootCollapsed = ref(localStorage.getItem(ROOT_COLLAPSED_KEY) === 'true')
 
 function toggleRootCollapsed() {
-  rootCollapsed.value = !rootCollapsed.value
+  setRootCollapsed(!rootCollapsed.value)
+}
+
+function setRootCollapsed(collapsed: boolean) {
+  rootCollapsed.value = collapsed
   localStorage.setItem(ROOT_COLLAPSED_KEY, String(rootCollapsed.value))
 }
 
@@ -250,6 +260,13 @@ onBeforeUnmount(() => {
 
 // Handler functions
 
+// Search results cover the tree without making it inert
+function keepFocusOutOfCoveredTree() {
+  if (treeSearchVisible.value) {
+    document.querySelector<HTMLElement>('.tree-search-input')?.focus()
+  }
+}
+
 function onClick() {
   Selection.clearSelection()
 }
@@ -342,12 +359,21 @@ function runToolbarAction(action: () => void | Promise<void>): void {
     @contextmenu.prevent
     @click="onClick"
   >
+    <TreeSearch
+      v-if="TreeSearchView.barOpen"
+      :favicon-service="faviconService"
+      :inert="blockingModalActive"
+      :aria-hidden="blockingModalActive"
+      @reveal="setRootCollapsed(false)"
+    />
+
     <div
       class="sessiontree-content"
       tabindex="-1"
       :inert="blockingModalActive"
-      :aria-hidden="blockingModalActive"
+      :aria-hidden="blockingModalActive || treeSearchVisible"
       @contextmenu.stop="openPanelContextMenu"
+      @focusin="keepFocusOutOfCoveredTree"
       @dragend="DragAndDrop.onDragEnd"
       @dragenter.stop.prevent="DragAndDrop.onDragEnter"
       @dragleave="DragAndDrop.onDragLeave"
@@ -431,6 +457,7 @@ function runToolbarAction(action: () => void | Promise<void>): void {
       @add-separator="runToolbarAction(ToolbarActions.addRootSeparator)"
       @new-window="runToolbarAction(ToolbarActions.createNewWindow)"
       @new-tab="runToolbarAction(ToolbarActions.createNewTab)"
+      @search="openTreeSearch"
       @open-settings="runToolbarAction(ToolbarActions.openSettings)"
     />
 

@@ -463,7 +463,7 @@ export async function treeItemDoubleClick(item: Tab | Window): Promise<void> {
 }
 
 export function toggleCollapseTab(tabUid: UID, eventTime?: number) {
-  sendCollapseToggle({ action: 'toggleCollapseTab', tabUid }, eventTime)
+  return sendCollapseToggle({ action: 'toggleCollapseTab', tabUid }, eventTime)
 }
 
 export async function unpinTabs(tabs: Array<Tab>): Promise<void> {
@@ -792,10 +792,13 @@ async function canOpenPrivateItem(itemType: 'tab' | 'window') {
 }
 
 export function toggleCollapseWindow(windowUid: UID, eventTime?: number) {
-  sendCollapseToggle({ action: 'toggleCollapseWindow', windowUid }, eventTime)
+  return sendCollapseToggle(
+    { action: 'toggleCollapseWindow', windowUid },
+    eventTime,
+  )
 }
 
-let collapseTogglePending = false
+let collapseTogglePending: Promise<void> | undefined
 let collapseToggleSettledAt = Number.NEGATIVE_INFINITY
 
 /**
@@ -809,24 +812,27 @@ let collapseToggleSettledAt = Number.NEGATIVE_INFINITY
  *
  * @param message - The toggle command.
  * @param eventTime - The triggering event's timeStamp, when there is one.
+ * @returns {Promise<void>} Settles once the running toggle is rendered.
  */
 function sendCollapseToggle(
   message: Messages.SessionTreeMessage,
   eventTime?: number,
-): void {
-  if (collapseTogglePending) return
-  if (eventTime !== undefined && eventTime < collapseToggleSettledAt) return
-  collapseTogglePending = true
-  void sendTreeCommand(message)
+): Promise<void> {
+  if (collapseTogglePending) return collapseTogglePending
+  if (eventTime !== undefined && eventTime < collapseToggleSettledAt) {
+    return Promise.resolve()
+  }
+  collapseTogglePending = sendTreeCommand(message)
     // The response applies the toggle; wait for Vue to render it.
     .then(() => nextTick())
     .catch((error) => {
       console.error('Failed to toggle collapse:', error)
     })
     .finally(() => {
-      collapseTogglePending = false
+      collapseTogglePending = undefined
       collapseToggleSettledAt = performance.now()
     })
+  return collapseTogglePending
 }
 
 export function moveWindows(
@@ -986,7 +992,10 @@ export function removeNote(noteUid: UID) {
 }
 
 export function toggleCollapseNote(noteUid: UID, eventTime?: number) {
-  sendCollapseToggle({ action: 'toggleCollapseNote', noteUid }, eventTime)
+  return sendCollapseToggle(
+    { action: 'toggleCollapseNote', noteUid },
+    eventTime,
+  )
 }
 
 export function updateNoteText(noteUid: UID, text: string) {

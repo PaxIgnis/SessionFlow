@@ -5,6 +5,7 @@ defineEmits<{
   addSeparator: []
   newWindow: []
   newTab: []
+  search: []
   openSettings: []
 }>()
 </script>
@@ -82,6 +83,25 @@ defineEmits<{
 
     <span class="toolbar-spacer"></span>
 
+    <button
+      class="toolbar-button search-button"
+      type="button"
+      :aria-label="i18n.t('searchTree')"
+      :title="i18n.t('searchTree')"
+      @click="$emit('search')"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <circle
+          cx="10.5"
+          cy="10.5"
+          r="6"
+        />
+        <path d="M15 15l5.5 5.5" />
+      </svg>
+    </button>
     <button
       class="toolbar-button settings-button"
       type="button"

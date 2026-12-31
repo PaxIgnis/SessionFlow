@@ -52,6 +52,7 @@ describe('SessionTreeToolbar', () => {
       'Add separator',
       'New window',
       'New tab',
+      'Search tabs, windows and notes',
       'Settings',
     ]) {
       expect(markup).toContain(`aria-label="${label}"`)

@@ -1,4 +1,5 @@
 export const TREE_SHORTCUT_KEYS = [
+  'shortcutSearch',
   'shortcutActivate',
   'shortcutCollapse',
   'shortcutClose',
@@ -28,6 +29,7 @@ export interface KeyboardNotification {
 }
 
 export const DEFAULT_TREE_SHORTCUTS: KeyboardSettings = {
+  shortcutSearch: 'Ctrl+F',
   shortcutActivate: 'Enter',
   shortcutCollapse: 'Space',
   shortcutClose: '',

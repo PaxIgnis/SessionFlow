@@ -94,6 +94,7 @@
   "chromespecificURLsWerePreservedButMayNotOpenInFirefox": "Chrome-specific URLs were preserved but may not open in Firefox.",
   "clipboard": "Clipboard",
   "clipboardWritePermissionDenied": "Clipboard access wasn't granted. You can export JSON to a file instead.",
+  "closeSearch": "Close search",
   "collapseAllWindows": "Collapse all windows",
   "collapseItem": "Collapse item",
   "collectionNumber": "Collection $1",
@@ -182,6 +183,10 @@
   },
   "countOpen": "$1 open",
   "countSaved": "$1 saved",
+  "countSearchResult": {
+    "1": "$1 result",
+    "n": "$1 results"
+  },
   "countSeparator": {
     "1": "$1 separator",
     "n": "$1 separators"
@@ -430,6 +435,7 @@
   "noContainer": "No Container",
   "noFaviconsMissing": "No favicons are missing.",
   "noItems": "no items",
+  "noSearchResults": "No results",
   "noSnapshotsYetAutomaticSnapshotsAreOffSoTakeOne": "No snapshots yet. Automatic snapshots are off, so take one now.",
   "noTabGroup": "No Tab Group",
   "noTabs": "No tabs",
@@ -713,6 +719,7 @@
   "savedTabNotFound": "Saved tab not found",
   "savedTabWindowNotFound": "Saved tab parent window not found",
   "savedWindowNotFound": "Saved window not found",
+  "searchTree": "Search tabs, windows and notes",
   "seconds": "Seconds",
   "selectExtensionsThenSessionFlow": "Select Extensions, then Session Flow.",
   "selectItem": "Select $1",
@@ -759,6 +766,7 @@
   "shortcutPin": "Pin / unpin tabs",
   "shortcutReload": "Reload tabs",
   "shortcutSave": "Save tab / window",
+  "shortcutSearch": "Search the tree",
   "shortcutSnapshot": "Create snapshot now",
   "shortcutUnload": "Unload tabs",
   "shouldActionApplyToUnselectedChildren": "(Should action apply to unselected children)",

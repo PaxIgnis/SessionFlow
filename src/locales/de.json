@@ -94,6 +94,7 @@
   "chromespecificURLsWerePreservedButMayNotOpenInFirefox": "Chrome-spezifische URLs wurden übernommen, lassen sich aber möglicherweise nicht in Firefox öffnen.",
   "clipboard": "Zwischenablage",
   "clipboardWritePermissionDenied": "Der Zugriff auf die Zwischenablage wurde nicht erlaubt. Sie können JSON stattdessen in eine Datei exportieren.",
+  "closeSearch": "Suche schließen",
   "collapseAllWindows": "Alle Fenster einklappen",
   "collapseItem": "Element einklappen",
   "collectionNumber": "Sammlung $1",
@@ -182,6 +183,10 @@
   },
   "countOpen": "$1 offen",
   "countSaved": "$1 gespeichert",
+  "countSearchResult": {
+    "1": "$1 Ergebnis",
+    "n": "$1 Ergebnisse"
+  },
   "countSeparator": {
     "1": "$1 Trennlinie",
     "n": "$1 Trennlinien"
@@ -430,6 +435,7 @@
   "noContainer": "Keine Tab-Umgebung",
   "noFaviconsMissing": "Es fehlen keine Favicons.",
   "noItems": "keine Elemente",
+  "noSearchResults": "Keine Ergebnisse",
   "noSnapshotsYetAutomaticSnapshotsAreOffSoTakeOne": "Noch keine Momentaufnahmen. Automatische Momentaufnahmen sind deaktiviert. Erstellen Sie jetzt eine.",
   "noTabGroup": "Keine Tab-Gruppe",
   "noTabs": "Keine Tabs",
@@ -713,6 +719,7 @@
   "savedTabNotFound": "Der gespeicherte Tab wurde nicht gefunden.",
   "savedTabWindowNotFound": "Das zugehörige Fenster des gespeicherten Tabs wurde nicht gefunden.",
   "savedWindowNotFound": "Das gespeicherte Fenster wurde nicht gefunden.",
+  "searchTree": "Tabs, Fenster und Notizen durchsuchen",
   "seconds": "Sekunden",
   "selectExtensionsThenSessionFlow": "Wählen Sie „Erweiterungen“ und dann „Session Flow“.",
   "selectItem": "$1 auswählen",
@@ -759,6 +766,7 @@
   "shortcutPin": "Tabs anheften / lösen",
   "shortcutReload": "Tabs neu laden",
   "shortcutSave": "Tab / Fenster speichern",
+  "shortcutSearch": "Baum durchsuchen",
   "shortcutSnapshot": "Jetzt Momentaufnahme erstellen",
   "shortcutUnload": "Tabs entladen",
   "shouldActionApplyToUnselectedChildren": "(Soll die Aktion auch für nicht ausgewählte Unterelemente gelten)",
