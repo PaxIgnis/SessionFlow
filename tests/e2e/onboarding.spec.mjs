@@ -308,8 +308,14 @@ describe('Session Flow introduction', () => {
     const tabsAfter = await tabIds()
     expect(tabsAfter).toEqual(tabsBefore)
     await expect(browser).toHaveUrl(introductionUrl)
+    await feature('search')
+    await expect($('.tab-guide h2')).toHaveText('15. Search the tree')
+    await expect($('.search-guide')).toHaveText(
+      expect.stringContaining('Click a result to show it in the tree'),
+    )
+    await expect($('.tree-demo')).not.toBeExisting()
     await feature('web-app')
-    await expect($('.tab-guide h2')).toHaveText('16. Run the tree as a web app')
+    await expect($('.tab-guide h2')).toHaveText('17. Run the tree as a web app')
     await expect($('.tree-demo')).not.toBeExisting()
     await expect(
       $('.web-app-guide').$('a=Open General settings'),
@@ -324,7 +330,7 @@ describe('Session Flow introduction', () => {
       'https://github.com/PaxIgnis/SessionFlow/blob/main/docs/web-app.md',
     )
     await feature('private')
-    await expect($('.tab-guide h2')).toHaveText('17. Private windows and tabs')
+    await expect($('.tab-guide h2')).toHaveText('18. Private windows and tabs')
     await expect($('.tab-guide')).toHaveText(
       expect.stringContaining('mask icon'),
     )

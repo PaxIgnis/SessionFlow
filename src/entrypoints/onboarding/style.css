@@ -140,6 +140,7 @@ small {
   padding-inline-start: 12px;
   font-size: 13px;
 }
+.search-guide,
 .web-app-guide ol {
   margin: 0;
   padding-inline-start: 20px;

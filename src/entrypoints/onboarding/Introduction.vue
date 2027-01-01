@@ -48,6 +48,7 @@ const demoAction = computed(() => {
   const id = currentFeature.value.id
   return id === 'states' ||
     id === 'private' ||
+    id === 'search' ||
     id === 'keyboard' ||
     id === 'web-app'
     ? undefined
@@ -507,8 +508,17 @@ async function openSettings() {
             >{{ i18n.t(indicatorSettings.label) }}</a
           >
         </p>
+        <ul
+          v-if="currentFeature.id === 'search'"
+          class="search-guide"
+        >
+          <li>{{ i18n.t('onboardingSearchFields') }}</li>
+          <li>{{ i18n.t('onboardingSearchFilters') }}</li>
+          <li>{{ i18n.t('onboardingSearchReveal') }}</li>
+          <li>{{ i18n.t('onboardingSearchOpen') }}</li>
+        </ul>
         <div
-          v-if="currentFeature.id === 'keyboard'"
+          v-else-if="currentFeature.id === 'keyboard'"
           class="keyboard-guide"
         >
           <dl>
@@ -582,7 +592,9 @@ async function openSettings() {
         </p>
         <p
           v-if="
-            currentFeature.id !== 'keyboard' && currentFeature.id !== 'web-app'
+            currentFeature.id !== 'search' &&
+            currentFeature.id !== 'keyboard' &&
+            currentFeature.id !== 'web-app'
           "
           class="fine-print"
         >

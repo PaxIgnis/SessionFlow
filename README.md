@@ -9,6 +9,7 @@ Session Flow is a free, open-source Firefox extension that brings your open tabs
 ## Features
 
 - **A tree for your browsing.** Arrange windows, tabs, notes, and separators into collapsible branches. Drag items to reorder them or nest them under another item, and select multiple items to manage them together.
+- **Search.** Find tabs, windows, and notes as you type, filter the results, and jump to any item's place in the tree, even inside collapsed branches.
 - **Keep tabs for later.** Save a tab or an entire window to close it in Firefox while keeping its place in the tree. Reopen it when you need it.
 - **Notes and labels.** Add context beside your tabs, give windows meaningful names, and use notes to group windows by project or topic.
 - **Session snapshots.** Take snapshots manually or on a schedule. Preview an earlier session and restore everything or just selected items.
@@ -82,7 +83,7 @@ Tabs have three states:
 | **Unloaded** | Still open in Firefox, with its page unloaded to reduce memory usage. |
 | **Saved**    | Kept in the tree and closed in Firefox until you reopen it.           |
 
-By default, **Ctrl+F2** opens settings and **Ctrl+Alt+S** takes a snapshot. Customize these and tree actions in **Settings → Keyboard shortcuts**. Browser or operating system shortcuts may take priority.
+By default, **Ctrl+F** searches the tree, **Ctrl+F2** opens settings, and **Ctrl+Alt+S** takes a snapshot. Customize these and tree actions in **Settings → Keyboard shortcuts**. Browser or operating system shortcuts may take priority.
 
 ## Running as a web app
 
