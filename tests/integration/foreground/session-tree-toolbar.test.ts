@@ -52,10 +52,20 @@ describe('SessionTreeToolbar', () => {
       'Add separator',
       'New window',
       'New tab',
+      'Search tabs, windows and notes',
       'Settings',
     ]) {
       expect(markup).toContain(`aria-label="${label}"`)
     }
+  })
+
+  it('offers to close the search while it is open', async () => {
+    const markup = await renderToString(
+      createSSRApp(SessionTreeToolbar, { searchOpen: true }),
+    )
+
+    expect(markup).toContain('aria-label="Close search"')
+    expect(markup).not.toContain('aria-label="Search tabs, windows and notes"')
   })
 
   it('appends notes and separators to the root tree', () => {

@@ -528,6 +528,28 @@ describe('foreground message helpers', () => {
   })
 
   it.each([
+    [State.OPEN, 'focusTab'],
+    [State.DISCARDED, 'focusTab'],
+    [State.SAVED, 'openTab'],
+  ] as const)(
+    'opens or focuses a tab in state %s whatever double-clicking does',
+    async (state, action) => {
+      const { openOrFocusItem } = await import('@/services/foreground-messages')
+      Settings.values.doubleClickOnOpenTab = 'close'
+      Settings.values.doubleClickOnSavedTab = 'remove'
+      const tab = makeForegroundTab('tab' as UID, { state })
+      resetForegroundTree([makeForegroundWindow('window' as UID, [tab])])
+
+      await openOrFocusItem(tab)
+
+      expect(sendTreeCommand).toHaveBeenCalledOnce()
+      expect(sendTreeCommand).toHaveBeenCalledWith(
+        expect.objectContaining({ action, tabUid: 'tab' }),
+      )
+    },
+  )
+
+  it.each([
     ['open', 'openTab'],
     ['remove', 'closeTab'],
     ['duplicate', 'duplicateTreeItems'],

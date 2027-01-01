@@ -70,6 +70,11 @@ export const ONBOARDING_FEATURES = [
     description: 'onboardingContainersDescription',
   },
   {
+    id: 'search',
+    title: 'onboardingSearch',
+    description: 'onboardingSearchDescription',
+  },
+  {
     id: 'keyboard',
     title: 'onboardingKeyboard',
     description: 'onboardingKeyboardDescription',

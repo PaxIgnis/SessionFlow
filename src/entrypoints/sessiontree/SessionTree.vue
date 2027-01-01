@@ -10,6 +10,8 @@ import SessionRootComposition from '@/components/SessionRootComposition.vue'
 import SessionTreeNotification from '@/components/SessionTreeNotification.vue'
 import SessionTreeToolbar from '@/components/SessionTreeToolbar.vue'
 import TreeItem from '@/components/TreeItem.vue'
+import TreeSearch from '@/components/TreeSearch.vue'
+import TreeSearchResults from '@/components/TreeSearchResults.vue'
 import { ContextMenu } from '@/services/context-menu'
 import { DragAndDrop } from '@/services/drag-and-drop'
 import { Favicons } from '@/services/favicons'
@@ -28,6 +30,11 @@ import * as ToolbarActions from '@/services/session-tree-toolbar-actions'
 import { Settings } from '@/services/settings'
 import { setupTreeClipboard } from '@/services/tree-clipboard'
 import { setupTreeKeyboard } from '@/services/tree-keyboard'
+import {
+  toggleTreeSearch,
+  TreeSearchView,
+  treeSearchVisible,
+} from '@/services/tree-search-view'
 import { createFrameTreeUpdateScheduler } from '@/services/tree-update-scheduler'
 import {
   createTreeItemTally,
@@ -89,7 +96,11 @@ const ROOT_COLLAPSED_KEY = 'sessionTreeRootCollapsed'
 const rootCollapsed = ref(localStorage.getItem(ROOT_COLLAPSED_KEY) === 'true')
 
 function toggleRootCollapsed() {
-  rootCollapsed.value = !rootCollapsed.value
+  setRootCollapsed(!rootCollapsed.value)
+}
+
+function setRootCollapsed(collapsed: boolean) {
+  rootCollapsed.value = collapsed
   localStorage.setItem(ROOT_COLLAPSED_KEY, String(rootCollapsed.value))
 }
 
@@ -250,6 +261,13 @@ onBeforeUnmount(() => {
 
 // Handler functions
 
+// Search results cover the tree without making it inert
+function keepFocusOutOfCoveredTree() {
+  if (treeSearchVisible.value) {
+    document.querySelector<HTMLElement>('.tree-search-input')?.focus()
+  }
+}
+
 function onClick() {
   Selection.clearSelection()
 }
@@ -342,81 +360,99 @@ function runToolbarAction(action: () => void | Promise<void>): void {
     @contextmenu.prevent
     @click="onClick"
   >
-    <div
-      class="sessiontree-content"
-      tabindex="-1"
+    <TreeSearch
+      v-if="TreeSearchView.barOpen"
       :inert="blockingModalActive"
       :aria-hidden="blockingModalActive"
-      @contextmenu.stop="openPanelContextMenu"
-      @dragend="DragAndDrop.onDragEnd"
-      @dragenter.stop.prevent="DragAndDrop.onDragEnter"
-      @dragleave="DragAndDrop.onDragLeave"
-      @dragover.stop.prevent="DragAndDrop.onDragMove"
-      @drop.stop.prevent="DragAndDrop.onDrop"
-    >
-      <div
-        class="hiddenAssets"
-        style="display: none"
-      >
-        <svg>
-          <use :xlink:href="`#${IconChevronRight}`" />
-          <use :xlink:href="`#${IconPinned}`" />
-        </svg>
-      </div>
+    />
+
+    <div class="sessiontree-body">
+      <!-- Before the tree, so Tab goes from the search bar to the results. -->
+      <TreeSearchResults
+        v-if="treeSearchVisible"
+        :favicon-service="faviconService"
+        :inert="blockingModalActive"
+        :aria-hidden="blockingModalActive"
+        @reveal="setRootCollapsed(false)"
+      />
 
       <div
-        class="session-root"
-        :title="sessionHoverDetails"
-        @mouseenter="updateSessionHoverDetails"
+        class="sessiontree-content"
+        tabindex="-1"
+        :inert="blockingModalActive"
+        :aria-hidden="blockingModalActive || treeSearchVisible"
+        @contextmenu.stop="openPanelContextMenu"
+        @focusin="keepFocusOutOfCoveredTree"
+        @dragend="DragAndDrop.onDragEnd"
+        @dragenter.stop.prevent="DragAndDrop.onDragEnter"
+        @dragleave="DragAndDrop.onDragLeave"
+        @dragover.stop.prevent="DragAndDrop.onDragMove"
+        @drop.stop.prevent="DragAndDrop.onDrop"
       >
         <div
-          class="session-root-toggle"
-          role="button"
-          tabindex="0"
-          :aria-expanded="!rootCollapsed"
-          :aria-label="
-            rootCollapsed
-              ? i18n.t('expandAllWindows')
-              : i18n.t('collapseAllWindows')
-          "
-          :title="
-            rootCollapsed
-              ? i18n.t('expandAllWindows')
-              : i18n.t('collapseAllWindows')
-          "
-          @click.stop="toggleRootCollapsed()"
-          @keydown.enter.prevent="toggleRootCollapsed()"
-          @keydown.space.prevent="toggleRootCollapsed()"
+          class="hiddenAssets"
+          style="display: none"
         >
-          <svg
-            class="session-root-arrow"
-            :class="{ collapsed: rootCollapsed }"
-          >
-            <use :xlink:href="'#chevron-right'" />
+          <svg>
+            <use :xlink:href="`#${IconChevronRight}`" />
+            <use :xlink:href="`#${IconPinned}`" />
           </svg>
         </div>
-        <span class="session-root-label">{{ i18n.t('session') }}</span>
-        <SessionRootComposition />
+
+        <div
+          class="session-root"
+          :title="sessionHoverDetails"
+          @mouseenter="updateSessionHoverDetails"
+        >
+          <div
+            class="session-root-toggle"
+            role="button"
+            tabindex="0"
+            :aria-expanded="!rootCollapsed"
+            :aria-label="
+              rootCollapsed
+                ? i18n.t('expandAllWindows')
+                : i18n.t('collapseAllWindows')
+            "
+            :title="
+              rootCollapsed
+                ? i18n.t('expandAllWindows')
+                : i18n.t('collapseAllWindows')
+            "
+            @click.stop="toggleRootCollapsed()"
+            @keydown.enter.prevent="toggleRootCollapsed()"
+            @keydown.space.prevent="toggleRootCollapsed()"
+          >
+            <svg
+              class="session-root-arrow"
+              :class="{ collapsed: rootCollapsed }"
+            >
+              <use :xlink:href="'#chevron-right'" />
+            </svg>
+          </div>
+          <span class="session-root-label">{{ i18n.t('session') }}</span>
+          <SessionRootComposition />
+        </div>
+
+        <template
+          v-for="item in visibleTreeItems"
+          :key="item.uid"
+        >
+          <TreeItem
+            :item="item"
+            :favicon-service="faviconService"
+            :indent-guide-states="indentGuideStates"
+            :descendant-summaries="descendantSummaries"
+          />
+        </template>
+
+        <div
+          class="tree-end-drop-target drag-and-drop-target"
+          drag-and-drop-id="tree-end"
+          drag-and-drop-type="tree-end"
+          aria-hidden="true"
+        ></div>
       </div>
-
-      <template
-        v-for="item in visibleTreeItems"
-        :key="item.uid"
-      >
-        <TreeItem
-          :item="item"
-          :favicon-service="faviconService"
-          :indent-guide-states="indentGuideStates"
-          :descendant-summaries="descendantSummaries"
-        />
-      </template>
-
-      <div
-        class="tree-end-drop-target drag-and-drop-target"
-        drag-and-drop-id="tree-end"
-        drag-and-drop-type="tree-end"
-        aria-hidden="true"
-      ></div>
     </div>
 
     <SessionTreeNotification
@@ -427,10 +463,12 @@ function runToolbarAction(action: () => void | Promise<void>): void {
     <SessionTreeToolbar
       :inert="blockingModalActive"
       :aria-hidden="blockingModalActive"
+      :search-open="TreeSearchView.barOpen"
       @add-note="runToolbarAction(ToolbarActions.addRootNote)"
       @add-separator="runToolbarAction(ToolbarActions.addRootSeparator)"
       @new-window="runToolbarAction(ToolbarActions.createNewWindow)"
       @new-tab="runToolbarAction(ToolbarActions.createNewTab)"
+      @search="toggleTreeSearch"
       @open-settings="runToolbarAction(ToolbarActions.openSettings)"
     />
 
@@ -559,6 +597,15 @@ function runToolbarAction(action: () => void | Promise<void>): void {
   font-size: var(--font-size-xxs);
   letter-spacing: 0.12em;
   text-transform: uppercase;
+}
+
+/* Lets the search results cover exactly the area the tree takes up. */
+.sessiontree-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
 }
 
 .sessiontree-content {

@@ -229,8 +229,8 @@ function clipboardRowUids(): Set<UID> {
   return uids
 }
 
-/** Briefly highlights the rows just cut or copied. */
-function flashRows(rowUids: ReadonlySet<UID>): void {
+/** Briefly highlights rows, such as those just cut or copied. */
+export function flashRows(rowUids: ReadonlySet<UID>): void {
   clearTimeout(clipboardFlashTimer)
   ClipboardFlash.uids = rowUids
   ClipboardFlash.generation++
