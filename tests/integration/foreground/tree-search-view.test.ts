@@ -1,4 +1,5 @@
 import TreeSearch from '@/components/TreeSearch.vue'
+import TreeSearchResults from '@/components/TreeSearchResults.vue'
 import type { FaviconService } from '@/services/favicons'
 import * as Messages from '@/services/foreground-messages'
 import { SessionTree } from '@/services/foreground-tree'
@@ -12,9 +13,9 @@ import {
   revealSearchMatch,
   openTreeSearch,
   SEARCH_RESULTS_CHUNK,
-  setTreeSearchText,
   treeSearchVisible,
   TreeSearchView,
+  updateTreeSearch,
   type TextSegment,
 } from '@/services/tree-search-view'
 import type { TreeItem } from '@/types/session-tree'
@@ -107,7 +108,7 @@ describe('search view state', () => {
   it('covers the tree only while open with search text', () => {
     TreeSearchView.open = true
     expect(treeSearchVisible.value).toBe(false)
-    setTreeSearchText('dns')
+    updateTreeSearch({ text: 'dns' })
     expect(treeSearchVisible.value).toBe(true)
     TreeSearchView.open = false
     expect(treeSearchVisible.value).toBe(false)
@@ -115,12 +116,12 @@ describe('search view state', () => {
   })
 
   it('starts a changed search at the top', () => {
-    setTreeSearchText('dns')
+    updateTreeSearch({ text: 'dns' })
     TreeSearchView.scrollTop = 500
     TreeSearchView.shownCount = 300
-    setTreeSearchText('dns')
+    updateTreeSearch({ text: 'dns' })
     expect(TreeSearchView.scrollTop).toBe(500)
-    setTreeSearchText('dns2')
+    updateTreeSearch({ text: 'dns2' })
     expect(TreeSearchView.scrollTop).toBe(0)
     expect(TreeSearchView.shownCount).toBe(SEARCH_RESULTS_CHUNK)
   })
@@ -130,7 +131,7 @@ describe('search view state', () => {
     const window = SessionTree.windowsByUid.get(uid('window'))!
     selectKeyboardItem(window)
     TreeSearchView.open = true
-    setTreeSearchText('window')
+    updateTreeSearch({ text: 'window' })
     const event = keydown('ArrowDown')
 
     await handleTreeKeydown(event, [window])
@@ -184,7 +185,7 @@ describe('search keys', () => {
     ['a button', inside('button')],
   ])('closes an open search with Esc from %s', async (_place, target) => {
     openTreeSearch()
-    setTreeSearchText('dns')
+    updateTreeSearch({ text: 'dns' })
     TreeSearchView.open = false
 
     await handleTreeKeydown(keydown('Escape', { target }), [])
@@ -231,7 +232,7 @@ describe('showing a result in the tree', () => {
     vi.stubGlobal('document', { querySelector: () => row })
     vi.stubGlobal('CSS', { escape: (value: string) => value })
     openTreeSearch()
-    setTreeSearchText('child')
+    updateTreeSearch({ text: 'child' })
 
     const revealed = await revealSearchMatch({
       item: { uid: uid('child') },
@@ -255,10 +256,10 @@ describe('showing a result in the tree', () => {
   })
 })
 
-describe('TreeSearch', () => {
+describe('search components', () => {
   const render = () =>
     renderToString(
-      createSSRApp(TreeSearch, {
+      createSSRApp(TreeSearchResults, {
         faviconService: {
           getFavicon: () => '/icon.svg',
         } as unknown as FaviconService,
@@ -275,7 +276,7 @@ describe('TreeSearch', () => {
       ),
     ])
     TreeSearchView.open = true
-    setTreeSearchText('dns')
+    updateTreeSearch({ text: 'dns' })
     const markup = await render()
 
     expect(markup.match(/data-search-result-uid/g)).toHaveLength(
@@ -286,8 +287,64 @@ describe('TreeSearch', () => {
 
   it('says when nothing matches', async () => {
     TreeSearchView.open = true
-    setTreeSearchText('nothing-like-this')
+    updateTreeSearch({ text: 'nothing-like-this' })
 
     expect(await render()).toContain('No results')
+  })
+
+  it('offers to clear filters only when they hide every match', async () => {
+    resetForegroundTree([
+      makeForegroundWindow(uid('window'), [makeForegroundTab(uid('dns'))]),
+    ])
+    TreeSearchView.open = true
+    updateTreeSearch({ text: 'dns', type: 'notes' })
+    expect(await render()).toContain('Clear filters')
+
+    updateTreeSearch({ text: '' })
+    expect(await render()).toContain('Clear filters')
+
+    updateTreeSearch({ text: 'nothing-like-this' })
+    const markup = await render()
+    expect(markup).toContain('No results')
+    expect(markup).not.toContain('Clear filters')
+  })
+
+  it('shows the matches of each type on the type filters', async () => {
+    resetForegroundTree([
+      makeForegroundWindow(
+        uid('window'),
+        [makeForegroundTab(uid('dns-1')), makeForegroundTab(uid('dns-2'))],
+        { title: 'DNS' },
+      ),
+    ])
+    TreeSearchView.open = true
+    updateTreeSearch({ text: 'dns', type: 'tabs' })
+    const text = (await renderToString(createSSRApp(TreeSearch)))
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+
+    expect(text).toContain('All 3 Tabs 2 Windows 1 Notes 0')
+  })
+})
+
+describe('search filters', () => {
+  it('starts a changed filter at the top and resets it on close', () => {
+    openTreeSearch()
+    updateTreeSearch({ text: 'dns' })
+    TreeSearchView.scrollTop = 500
+    updateTreeSearch({ type: 'tabs', state: 'open' })
+    expect(TreeSearchView.scrollTop).toBe(0)
+    expect(TreeSearchView.text).toBe('dns')
+
+    closeTreeSearch()
+    expect(TreeSearchView.type).toBe('all')
+    expect(TreeSearchView.state).toBe('any')
+  })
+
+  it('shows results for a filter without search text', () => {
+    openTreeSearch()
+    expect(treeSearchVisible.value).toBe(false)
+    updateTreeSearch({ type: 'notes' })
+    expect(treeSearchVisible.value).toBe(true)
   })
 })

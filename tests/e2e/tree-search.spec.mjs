@@ -92,9 +92,12 @@ describe('session tree search', () => {
 
   after(async () => {
     if (!popup) return
+    const fixture = (await sessionTree.backgroundTreeSnapshot()).find(
+      (item) => item.uid === WINDOW_UID,
+    )
     await sessionTree.sendTreeCommand({
       action: 'closeWindow',
-      windowId: -1,
+      windowId: fixture.id,
       windowUid: WINDOW_UID,
     })
     await sessionTree.waitForBackgroundTree(
@@ -179,6 +182,26 @@ describe('session tree search', () => {
     await expect(searchInput()).not.toBeExisting()
   })
 
+  it('closes with a second click on the search button, but not with Ctrl+F', async () => {
+    const button = () => $('.search-button')
+    await button().click()
+    await searchInput().addValue('filler')
+    await browser.waitUntil(async () => (await searchState()).visible)
+    await expect(button()).toHaveAttribute('aria-label', 'Close search')
+
+    await browser.keys([Key.Ctrl, 'f'])
+    await expect(searchInput()).toBeFocused()
+    await expect(searchInput()).toHaveValue('filler')
+
+    await button().click()
+    await expect(searchInput()).not.toBeExisting()
+    expect((await searchState()).visible).toBe(false)
+    await expect(button()).toHaveAttribute(
+      'aria-label',
+      'Search tabs, windows and notes',
+    )
+  })
+
   it('keeps focus and Esc working when focus leaves the search box', async () => {
     await browser.keys([Key.Ctrl, 'f'])
     await searchInput().addValue('no such item')
@@ -198,5 +221,76 @@ describe('session tree search', () => {
     await expect(searchInput()).not.toBeFocused()
     await browser.keys(Key.Escape)
     await expect(searchInput()).not.toBeExisting()
+  })
+
+  it('filters results and moves through them with the keyboard', async () => {
+    const focusedResult = () =>
+      browser.execute(() =>
+        document.activeElement.getAttribute('data-search-result-uid'),
+      )
+    await browser.keys([Key.Ctrl, 'f'])
+    await searchInput().addValue('search.test')
+    await browser.waitUntil(
+      async () => (await searchState()).count === '152 results',
+    )
+
+    await $('[data-search-type="notes"]').click()
+    await $('.tree-search-clear-filters').waitForDisplayed()
+    // From Notes: Any, Open, Saved, then the button.
+    for (let step = 0; step < 4; step++) await browser.keys(Key.Tab)
+    await expect($('.tree-search-clear-filters')).toBeFocused()
+    await browser.keys(Key.Enter)
+    await expect(searchInput()).toBeFocused()
+    await $('[data-search-state="saved"]').click()
+    expect((await searchState()).count).toBe('152 results')
+
+    await searchInput().click()
+    await browser.keys(Key.ArrowDown)
+    expect(await focusedResult()).toBe('search-filler-0')
+    await browser.keys(Key.ArrowDown)
+    expect(await focusedResult()).toBe('search-filler-1')
+    await browser.keys([Key.ArrowUp])
+    await browser.keys([Key.ArrowUp])
+    await expect(searchInput()).toBeFocused()
+
+    // Past the last drawn result, the next part of the list is drawn.
+    await browser.keys(Key.ArrowDown)
+    await browser.keys(Key.End)
+    await browser.keys(Key.ArrowDown)
+    await browser.waitUntil(async () =>
+      /^search-filler-1\d\d$/.test(await focusedResult()),
+    )
+
+    await browser.keys(Key.Enter)
+    await browser.waitUntil(async () => !(await searchState()).visible)
+    await browser.keys(Key.Escape)
+    await expect(searchInput()).not.toBeExisting()
+  })
+
+  it('does not show the first result when Enter is held in the search box', async () => {
+    await browser.keys([Key.Ctrl, 'f'])
+    await searchInput().addValue('filler')
+    const held = browser.action('key').down(Key.Enter)
+    for (let repeat = 0; repeat < 5; repeat++) held.pause(50).down(Key.Enter)
+    await held.up(Key.Enter).perform()
+
+    expect((await searchState()).visible).toBe(true)
+    await browser.keys(Key.Enter)
+    await browser.waitUntil(async () => !(await searchState()).visible)
+    await browser.keys(Key.Escape)
+  })
+
+  it('opens a saved tab from its result with Ctrl+Enter', async () => {
+    await browser.keys([Key.Ctrl, 'f'])
+    await searchInput().addValue('Filler page 7')
+    await browser.keys(Key.Enter)
+    await browser.keys([Key.Ctrl, Key.Enter])
+    await sessionTree.waitForBackgroundTree(
+      (tree) =>
+        tree
+          .flatMap((item) => item.children ?? [])
+          .some((item) => item.uid === 'search-filler-7' && item.state !== 0),
+      'Expected the search result to be opened.',
+    )
   })
 })

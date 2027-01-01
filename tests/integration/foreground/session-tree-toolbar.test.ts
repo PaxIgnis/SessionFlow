@@ -59,6 +59,15 @@ describe('SessionTreeToolbar', () => {
     }
   })
 
+  it('offers to close the search while it is open', async () => {
+    const markup = await renderToString(
+      createSSRApp(SessionTreeToolbar, { searchOpen: true }),
+    )
+
+    expect(markup).toContain('aria-label="Close search"')
+    expect(markup).not.toContain('aria-label="Search tabs, windows and notes"')
+  })
+
   it('appends notes and separators to the root tree', () => {
     resetForegroundTree([
       makeForegroundNote('existing-note' as UID, { indentLevel: 0 }),

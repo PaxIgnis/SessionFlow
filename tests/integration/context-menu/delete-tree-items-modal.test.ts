@@ -84,7 +84,7 @@ describe('Delete tree items confirmation', () => {
     )
     expect(source).toContain('const blockingModalActive = computed(')
     expect(source).toContain("ModalState.active?.kind === 'deleteTreeItems'")
-    expect(source.match(/:inert="blockingModalActive"/g)).toHaveLength(4)
+    expect(source.match(/:inert="blockingModalActive"/g)).toHaveLength(5)
     expect(source).toContain('@cancel="closeModal()"')
   })
 

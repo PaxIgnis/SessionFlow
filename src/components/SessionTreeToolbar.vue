@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { i18n } from '@/services/i18n'
+defineProps<{ searchOpen?: boolean }>()
 defineEmits<{
   addNote: []
   addSeparator: []
@@ -85,9 +86,10 @@ defineEmits<{
 
     <button
       class="toolbar-button search-button"
+      :class="{ 'search-button-open': searchOpen }"
       type="button"
-      :aria-label="i18n.t('searchTree')"
-      :title="i18n.t('searchTree')"
+      :aria-label="i18n.t(searchOpen ? 'closeSearch' : 'searchTree')"
+      :title="i18n.t(searchOpen ? 'closeSearch' : 'searchTree')"
       @click="$emit('search')"
     >
       <svg
@@ -176,6 +178,12 @@ defineEmits<{
 }
 
 .toolbar-button:active {
+  background-color: var(--list-item-selected-background);
+}
+
+.search-button-open,
+.search-button-open:hover {
+  color: var(--state-live);
   background-color: var(--list-item-selected-background);
 }
 

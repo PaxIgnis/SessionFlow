@@ -6,15 +6,18 @@ import {
   createTreeSearchQuery,
   getTreeSearchHighlights,
   isTreeSearchActive,
+  searchTree,
   type SearchableItem,
   type TextRange,
   type TreeSearchField,
   type TreeSearchMatch,
   type TreeSearchQuery,
+  type TreeSearchState,
+  type TreeSearchType,
 } from '@/services/tree-search'
 import { isTab, isWindow } from '@/services/tree-utils'
 import type { TreeItem } from '@/types/session-tree'
-import { computed, nextTick, shallowReactive } from 'vue'
+import { computed, nextTick, shallowReactive, toRaw } from 'vue'
 
 /** Results drawn at first, and added each time the list is scrolled down. */
 export const SEARCH_RESULTS_CHUNK = 100
@@ -30,12 +33,17 @@ export const TreeSearchView = shallowReactive({
   /** Whether results may cover the tree, rather than the tree being shown. */
   open: false,
   text: '',
+  type: 'all' as TreeSearchType,
+  state: 'any' as TreeSearchState,
   shownCount: SEARCH_RESULTS_CHUNK,
   scrollTop: 0,
 })
 
 export const treeSearchQuery = computed(() =>
-  createTreeSearchQuery(TreeSearchView.text),
+  createTreeSearchQuery(TreeSearchView.text, {
+    type: TreeSearchView.type,
+    state: TreeSearchView.state,
+  }),
 )
 
 /** Whether search results currently cover the tree. */
@@ -43,11 +51,49 @@ export const treeSearchVisible = computed(
   () => TreeSearchView.open && isTreeSearchActive(treeSearchQuery.value),
 )
 
-export function setTreeSearchText(text: string): void {
-  if (text === TreeSearchView.text) return
-  TreeSearchView.text = text
-  TreeSearchView.shownCount = SEARCH_RESULTS_CHUNK
-  TreeSearchView.scrollTop = 0
+// Reads raw items and depends on the revision, like the tree's own row list.
+// Only read while results are shown, so a hidden search costs nothing.
+export const treeSearchResults = computed(() => {
+  void SessionTree.revision.value
+  return searchTree(
+    toRaw(SessionTree.reactiveItems.value) as TreeItem[],
+    treeSearchQuery.value,
+  )
+})
+
+/** Whether clearing the filters would help a search that finds nothing. */
+export const treeSearchFilteredOut = computed(() => {
+  if (treeSearchResults.value.matches.length > 0) return false
+  if (TreeSearchView.type === 'all' && TreeSearchView.state === 'any') {
+    return false
+  }
+  const unfiltered = createTreeSearchQuery(TreeSearchView.text)
+  return (
+    unfiltered.words.length === 0 ||
+    searchTree(toRaw(SessionTree.reactiveItems.value) as TreeItem[], unfiltered)
+      .matches.length > 0
+  )
+})
+
+/** Changes what is searched for. A changed search starts at the top. */
+export function updateTreeSearch(
+  changes: Partial<Pick<typeof TreeSearchView, 'text' | 'type' | 'state'>>,
+): void {
+  const { text, type, state } = { ...TreeSearchView, ...changes }
+  if (
+    text === TreeSearchView.text &&
+    type === TreeSearchView.type &&
+    state === TreeSearchView.state
+  ) {
+    return
+  }
+  Object.assign(TreeSearchView, {
+    text,
+    type,
+    state,
+    shownCount: SEARCH_RESULTS_CHUNK,
+    scrollTop: 0,
+  })
 }
 
 /** Shows the search box, with any earlier results, and focuses it. */
@@ -58,9 +104,14 @@ export function openTreeSearch(): void {
 }
 
 export function closeTreeSearch(): void {
-  setTreeSearchText('')
+  updateTreeSearch({ text: '', type: 'all', state: 'any' })
   TreeSearchView.barOpen = false
   TreeSearchView.open = false
+}
+
+export function toggleTreeSearch(): void {
+  if (TreeSearchView.barOpen) closeTreeSearch()
+  else openTreeSearch()
 }
 
 export interface TextSegment {

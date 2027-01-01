@@ -462,6 +462,24 @@ export async function treeItemDoubleClick(item: Tab | Window): Promise<void> {
   )
 }
 
+/**
+ * Opens a saved tab or window, or switches to one that is already open,
+ * whatever double-clicking is set to do.
+ */
+export async function openOrFocusItem(item: Tab | Window): Promise<void> {
+  if (item.type === TreeItemType.WINDOW) {
+    await windowDoubleClick(item.uid, item.id, item.state, item.incognito)
+    return
+  }
+  const window = SessionTree.windowsByUid.get(item.windowUid)
+  if (!window) return
+  if (item.state !== State.SAVED) {
+    focusTab(item.id, item.uid, window.id)
+  } else if (!window.incognito || (await canOpenPrivateItem('tab'))) {
+    await openTab(item.uid, item.windowUid, item.url)
+  }
+}
+
 export function toggleCollapseTab(tabUid: UID, eventTime?: number) {
   return sendCollapseToggle({ action: 'toggleCollapseTab', tabUid }, eventTime)
 }
